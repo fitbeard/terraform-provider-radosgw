@@ -4,8 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
@@ -893,7 +899,48 @@ func (r *BucketResource) setBucketQuota(ctx context.Context, bucketName string, 
 		quotaSpec.MaxObjects = &maxObjects
 	}
 
+	if accountIDRegexp.MatchString(bucketInfo.Owner) {
+		return setAccountBucketQuota(ctx, r.client, quotaSpec)
+	}
 	return r.client.Admin.SetIndividualBucketQuota(ctx, quotaSpec)
+}
+
+// setAccountBucketQuota sets the quota on an account-owned bucket. RGW loads a
+// non-empty uid as a user, so an account ID owner fails with NoSuchKey. An empty
+// uid skips that lookup, but go-ceph rejects it, so we send the request ourselves.
+func setAccountBucketQuota(ctx context.Context, c *RadosgwClient, quota admin.QuotaSpec) error {
+	params := url.Values{"uid": {""}, "bucket": {quota.Bucket}}
+	if quota.Enabled != nil {
+		params.Set("enabled", strconv.FormatBool(*quota.Enabled))
+	}
+	if quota.MaxSize != nil {
+		params.Set("max-size", strconv.FormatInt(*quota.MaxSize, 10))
+	}
+	if quota.MaxObjects != nil {
+		params.Set("max-objects", strconv.FormatInt(*quota.MaxObjects, 10))
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.Endpoint+"/admin/bucket?quota&"+params.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	// Signed like go-ceph's admin client. Without an x-amz-content-sha256 header,
+	// RGW verifies admin ops against UNSIGNED-PAYLOAD.
+	creds := aws.Credentials{AccessKeyID: c.AccessKey, SecretAccessKey: c.SecretKey}
+	if err := v4.NewSigner().SignHTTP(ctx, creds, req, "UNSIGNED-PAYLOAD", "s3", "default", time.Now()); err != nil {
+		return err
+	}
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("status %d: %s", resp.StatusCode, body)
+	}
+	return nil
 }
 
 // BucketQuotaModel represents bucket quota settings.
