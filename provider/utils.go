@@ -224,7 +224,7 @@ func NewIAMClient(endpoint, accessKey, secretKey, sessionToken string, httpClien
 		httpClient = http.DefaultClient
 	}
 	return &IAMClient{
-		Endpoint:     endpoint,
+		Endpoint:     normalizeEndpoint(endpoint),
 		AccessKey:    accessKey,
 		SecretKey:    secretKey,
 		SessionToken: sessionToken,
@@ -240,7 +240,7 @@ const emptyPayloadHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca49599
 // The service parameter should be "iam" for IAM operations or "sts" for STS operations.
 func (c *IAMClient) DoRequest(ctx context.Context, params url.Values, service string) ([]byte, error) {
 	// Build the full URL with query parameters
-	reqURL := fmt.Sprintf("%s/?%s", c.Endpoint, params.Encode())
+	reqURL := fmt.Sprintf("%s?%s", joinEndpointPath(c.Endpoint, ""), params.Encode())
 
 	tflog.Debug(ctx, "Making IAM API request", map[string]interface{}{
 		"action":   params.Get("Action"),
@@ -403,7 +403,7 @@ func (c *IAMClient) DoPostRequest(ctx context.Context, params url.Values, servic
 	})
 
 	encodedBody := params.Encode()
-	req, err := http.NewRequestWithContext(ctx, "POST", c.Endpoint+"/", strings.NewReader(encodedBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", joinEndpointPath(c.Endpoint, ""), strings.NewReader(encodedBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
 	}

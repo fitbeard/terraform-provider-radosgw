@@ -154,7 +154,7 @@ func assumeRoleWithWebIdentity(ctx context.Context, endpoint string, httpClient 
 		form.Set("Policy", p.Policy)
 	}
 
-	reqURL := strings.TrimRight(endpoint, "/") + "/"
+	reqURL := joinEndpointPath(endpoint, "")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, reqURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return stsCredentials{}, fmt.Errorf("could not build AssumeRoleWithWebIdentity request: %w", err)

@@ -342,6 +342,7 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 	if !config.Endpoint.IsNull() {
 		endpoint = config.Endpoint.ValueString()
 	}
+	endpoint = normalizeEndpoint(endpoint)
 	if !config.AccessKey.IsNull() {
 		accessKey = config.AccessKey.ValueString()
 	}
