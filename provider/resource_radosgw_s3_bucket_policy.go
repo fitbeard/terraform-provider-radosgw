@@ -65,6 +65,9 @@ but are attached directly to buckets rather than users or roles.
 				CustomType:          PolicyDocumentType{},
 				MarkdownDescription: "The policy document in JSON format. Use `jsonencode()` or the `radosgw_iam_policy_document` data source to generate this.",
 				Required:            true,
+				PlanModifiers: []planmodifier.String{
+					suppressEquivalentPolicyDiff{},
+				},
 			},
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The bucket name (used as the resource ID).",

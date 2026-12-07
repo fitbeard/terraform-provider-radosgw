@@ -155,6 +155,9 @@ func (r *RoleResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				MarkdownDescription: "The trust relationship policy document (in JSON format) that grants an entity " +
 					"permission to assume the role. Use `jsonencode()` or the `radosgw_iam_policy_document` data source to generate this.",
 				Required: true,
+				PlanModifiers: []planmodifier.String{
+					suppressEquivalentPolicyDiff{},
+				},
 			},
 			"max_session_duration": schema.Int64Attribute{
 				MarkdownDescription: "Maximum session duration (in seconds) for the role. Default is 3600 (1 hour). " +

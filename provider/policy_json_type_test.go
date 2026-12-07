@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -237,6 +238,51 @@ func TestPolicyResourcesUsePolicyDocumentType(t *testing.T) {
 			if _, ok := strAttr.CustomType.(PolicyDocumentType); !ok {
 				t.Fatalf("attribute %q in %s CustomType = %T, want PolicyDocumentType", tc.attr, tc.name, strAttr.CustomType)
 			}
+			hasModifier := false
+			for _, pm := range strAttr.PlanModifiers {
+				if _, ok := pm.(suppressEquivalentPolicyDiff); ok {
+					hasModifier = true
+					break
+				}
+			}
+			if !hasModifier {
+				t.Fatalf("attribute %q in %s missing suppressEquivalentPolicyDiff plan modifier", tc.attr, tc.name)
+			}
 		})
 	}
+}
+
+func TestSuppressEquivalentPolicyDiffPlanModifier(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	mod := suppressEquivalentPolicyDiff{}
+
+	stateVal := types.StringValue("{\n  \"Version\": \"2012-10-17\",\n  \"Statement\": [{\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"*\"}]\n}")
+	equivPlan := types.StringValue(`{"Statement":[{"Action":["s3:GetObject"],"Effect":"Allow","Resource":"*"}],"Version":"2012-10-17"}`)
+	diffPlan := types.StringValue(`{"Statement":[{"Action":["s3:GetObject","s3:ListBucket"],"Effect":"Allow","Resource":"*"}],"Version":"2012-10-17"}`)
+
+	t.Run("suppresses semantically equivalent plan diff", func(t *testing.T) {
+		t.Parallel()
+		resp := &planmodifier.StringResponse{PlanValue: equivPlan}
+		mod.PlanModifyString(ctx, planmodifier.StringRequest{
+			StateValue: stateVal,
+			PlanValue:  equivPlan,
+		}, resp)
+		if !resp.PlanValue.Equal(stateVal) {
+			t.Fatalf("PlanValue = %q, want state value %q", resp.PlanValue.ValueString(), stateVal.ValueString())
+		}
+	})
+
+	t.Run("preserves real semantic diff", func(t *testing.T) {
+		t.Parallel()
+		resp := &planmodifier.StringResponse{PlanValue: diffPlan}
+		mod.PlanModifyString(ctx, planmodifier.StringRequest{
+			StateValue: stateVal,
+			PlanValue:  diffPlan,
+		}, resp)
+		if !resp.PlanValue.Equal(diffPlan) {
+			t.Fatalf("PlanValue = %q, want plan value %q", resp.PlanValue.ValueString(), diffPlan.ValueString())
+		}
+	})
 }

@@ -70,6 +70,9 @@ func (r *SNSTopicPolicyResource) Schema(ctx context.Context, req resource.Schema
 					"  - `sns:DeleteTopic` — delete the existing topic\n" +
 					"  - `sns:Publish` — create/subscribe notifications on the existing topic",
 				Required: true,
+				PlanModifiers: []planmodifier.String{
+					suppressEquivalentPolicyDiff{},
+				},
 			},
 			"owner": schema.StringAttribute{
 				MarkdownDescription: "The owner of the SNS topic.",

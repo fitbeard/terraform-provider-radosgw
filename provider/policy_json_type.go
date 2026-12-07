@@ -8,6 +8,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/attr/xattr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
@@ -16,6 +17,7 @@ var (
 	_ basetypes.StringTypable                    = PolicyDocumentType{}
 	_ basetypes.StringValuableWithSemanticEquals = PolicyDocumentValue{}
 	_ xattr.ValidateableAttribute                = PolicyDocumentValue{}
+	_ planmodifier.String                        = suppressEquivalentPolicyDiff{}
 )
 
 // PolicyDocumentType is a custom Terraform string type for JSON policy
@@ -150,6 +152,34 @@ func (v PolicyDocumentValue) ValidateAttribute(_ context.Context, req xattr.Vali
 			"Invalid Policy JSON",
 			fmt.Sprintf("The policy document is not valid JSON: %s", err.Error()),
 		)
+	}
+}
+
+// suppressEquivalentPolicyDiff preserves the prior state value during planning
+// when the configured policy JSON is semantically equivalent to the prior state.
+// Terraform Plugin Framework runs StringValuableWithSemanticEquals on Create,
+// Read, and Update, but not on PlanResourceChange, so this plan modifier closes
+// the gap when a user reformats their HCL policy without changing its meaning.
+type suppressEquivalentPolicyDiff struct{}
+
+func (m suppressEquivalentPolicyDiff) Description(_ context.Context) string {
+	return "Suppresses diffs when the policy JSON is semantically equivalent to the prior state."
+}
+
+func (m suppressEquivalentPolicyDiff) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+
+func (m suppressEquivalentPolicyDiff) PlanModifyString(_ context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if req.StateValue.IsNull() || req.StateValue.IsUnknown() || req.PlanValue.IsNull() || req.PlanValue.IsUnknown() {
+		return
+	}
+	if req.StateValue.ValueString() == req.PlanValue.ValueString() {
+		return
+	}
+	equivalent, err := arePoliciesEquivalent(req.StateValue.ValueString(), req.PlanValue.ValueString())
+	if err == nil && equivalent {
+		resp.PlanValue = req.StateValue
 	}
 }
 
