@@ -35,10 +35,10 @@ type AccountGroupPolicyResource struct {
 }
 
 type AccountGroupPolicyResourceModel struct {
-	Group  types.String `tfsdk:"group"`
-	Name   types.String `tfsdk:"name"`
-	Policy types.String `tfsdk:"policy"`
-	ID     types.String `tfsdk:"id"`
+	Group  types.String        `tfsdk:"group"`
+	Name   types.String        `tfsdk:"name"`
+	Policy PolicyDocumentValue `tfsdk:"policy"`
+	ID     types.String        `tfsdk:"id"`
 }
 
 type getGroupPolicyResponseXML struct {
@@ -87,9 +87,13 @@ func (r *AccountGroupPolicyResource) Schema(ctx context.Context, req resource.Sc
 				},
 			},
 			"policy": schema.StringAttribute{
+				CustomType: PolicyDocumentType{},
 				MarkdownDescription: "The policy document (in JSON format). Use `jsonencode()` or the " +
 					"`radosgw_iam_policy_document` data source to generate this.",
 				Required: true,
+				PlanModifiers: []planmodifier.String{
+					suppressEquivalentPolicyDiff{},
+				},
 			},
 			"id": schema.StringAttribute{
 				MarkdownDescription: "The unique identifier for this policy. Format: `user:policy_name`.",
@@ -139,7 +143,6 @@ func (r *AccountGroupPolicyResource) Create(ctx context.Context, req resource.Cr
 		return
 	}
 
-	plan.Policy = types.StringValue(normalizedPolicy)
 	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.Group.ValueString(), plan.Name.ValueString()))
 
 	tflog.Trace(ctx, "Created group policy", map[string]any{"group": plan.Group.ValueString(), "policy": plan.Name.ValueString()})
@@ -183,9 +186,9 @@ func (r *AccountGroupPolicyResource) Read(ctx context.Context, req resource.Read
 		decodedPolicy = response.Result.PolicyDocument
 	}
 	if normalized, nerr := normalizeJSONPolicy(decodedPolicy); nerr == nil {
-		state.Policy = types.StringValue(normalized)
+		state.Policy = NewPolicyDocumentValue(normalized)
 	} else {
-		state.Policy = types.StringValue(decodedPolicy)
+		state.Policy = NewPolicyDocumentValue(decodedPolicy)
 	}
 	state.ID = types.StringValue(fmt.Sprintf("%s:%s", state.Group.ValueString(), state.Name.ValueString()))
 
@@ -214,7 +217,6 @@ func (r *AccountGroupPolicyResource) Update(ctx context.Context, req resource.Up
 		return
 	}
 
-	plan.Policy = types.StringValue(normalizedPolicy)
 	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.Group.ValueString(), plan.Name.ValueString()))
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)

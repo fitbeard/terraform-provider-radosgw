@@ -131,7 +131,7 @@ func (d *BucketPolicyDataSource) Read(ctx context.Context, req datasource.ReadRe
 	})
 
 	// Normalize the policy JSON for consistent output
-	normalizedPolicy, err := normalizeJSONString(*output.Policy)
+	normalizedPolicy, err := normalizeJSONPolicy(*output.Policy)
 	if err != nil {
 		// If we can't normalize, use the raw policy
 		normalizedPolicy = *output.Policy
