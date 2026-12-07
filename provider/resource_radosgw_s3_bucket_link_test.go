@@ -113,6 +113,9 @@ func TestAccRadosgwS3BucketLink_tenantUser(t *testing.T) {
 				// mirroring the reported setup where the bucket is created outside
 				// this provider. The link then moves it into the tenant namespace.
 				PreConfig: func() {
+					t.Cleanup(func() {
+						_, _ = testAccS3Client().DeleteBucket(testCtx, &s3.DeleteBucketInput{Bucket: aws.String(bucketName)})
+					})
 					_, err := testAccS3Client().CreateBucket(testCtx, &s3.CreateBucketInput{Bucket: aws.String(bucketName)})
 					if err != nil {
 						t.Fatalf("failed to pre-create bucket %s: %s", bucketName, err)
@@ -157,6 +160,11 @@ func TestAccRadosgwS3BucketLink_tenantOwnedBucket(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				PreConfig: func() {
+					t.Cleanup(func() {
+						_, _ = testAccS3Client().DeleteBucket(testCtx, &s3.DeleteBucketInput{Bucket: aws.String(bucketName)})
+						_, _ = testAccS3ClientWithCreds(accessKey, secretKey).DeleteBucket(testCtx, &s3.DeleteBucketInput{Bucket: aws.String(bucketName)})
+						_ = testAccAdminClient.RemoveUser(testCtx, admin.User{ID: qualifiedUID})
+					})
 					// Tenant user (Keystone implicit-tenant style), created out-of-band.
 					if _, err := testAccAdminClient.CreateUser(testCtx, admin.User{ID: uid, Tenant: tenant, DisplayName: uid}); err != nil {
 						t.Fatalf("failed to create tenant user %s: %s", qualifiedUID, err)

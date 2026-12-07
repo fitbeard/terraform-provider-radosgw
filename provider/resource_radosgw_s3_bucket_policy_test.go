@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
@@ -111,7 +113,16 @@ func testAccCheckRadosgwS3BucketPolicyExists(resourceName string) resource.TestC
 			return fmt.Errorf("bucket name not set")
 		}
 
-		// Bucket policy existence is verified by the provider during Read
+		out, err := testAccS3Client().GetBucketPolicy(testCtx, &s3.GetBucketPolicyInput{
+			Bucket: aws.String(bucketName),
+		})
+		if err != nil {
+			return fmt.Errorf("bucket policy for %s does not exist: %w", bucketName, err)
+		}
+		if out.Policy == nil || *out.Policy == "" {
+			return fmt.Errorf("bucket policy for %s is empty", bucketName)
+		}
+
 		return nil
 	}
 }

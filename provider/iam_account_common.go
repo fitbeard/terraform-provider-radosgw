@@ -389,9 +389,12 @@ func iamDetachPolicy(ctx context.Context, c *IAMClient, action, entityKey, entit
 	return err
 }
 
-// newAccountIAMClient builds an IAMClient from the provider client (using the
-// configured endpoint/credentials — typically an account root user).
+// newAccountIAMClient returns the provider's shared IAMClient, constructing one
+// lazily if a test built a RadosgwClient without populating IAM.
 func newAccountIAMClient(client *RadosgwClient) *IAMClient {
+	if client.IAM != nil {
+		return client.IAM
+	}
 	return NewIAMClient(
 		client.Endpoint,
 		client.AccessKey,

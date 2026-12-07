@@ -35,7 +35,7 @@ resource "radosgw_iam_account_group_policy" "list" {
 The following arguments are supported:
 
 
-* `group` - (Required) The name of the IAM user to attach the inline policy to.
+* `group` - (Required) The name of the IAM group to attach the inline policy to.
 * `name` - (Required) The name of the policy. Must be unique within the group.
 * `policy` - (Required) The policy document (in JSON format). Use `jsonencode()` or the `radosgw_iam_policy_document` data source to generate this.
 
@@ -46,7 +46,7 @@ The following arguments are supported:
 
 The following attributes are exported:
 
-* `id` - The unique identifier for this policy. Format: `user:policy_name`.
+* `id` - The unique identifier for this policy. Format: `group:policy_name`.
 * `group` - See Argument Reference above.
 * `name` - See Argument Reference above.
 * `policy` - See Argument Reference above.

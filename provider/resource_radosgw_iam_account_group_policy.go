@@ -63,7 +63,7 @@ func (r *AccountGroupPolicyResource) Schema(ctx context.Context, req resource.Sc
 
 		Attributes: map[string]schema.Attribute{
 			"group": schema.StringAttribute{
-				MarkdownDescription: "The name of the IAM user to attach the inline policy to.",
+				MarkdownDescription: "The name of the IAM group to attach the inline policy to.",
 				Required:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.RequiresReplace(),
@@ -96,7 +96,7 @@ func (r *AccountGroupPolicyResource) Schema(ctx context.Context, req resource.Sc
 				},
 			},
 			"id": schema.StringAttribute{
-				MarkdownDescription: "The unique identifier for this policy. Format: `user:policy_name`.",
+				MarkdownDescription: "The unique identifier for this policy. Format: `group:policy_name`.",
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
@@ -242,13 +242,13 @@ func (r *AccountGroupPolicyResource) Delete(ctx context.Context, req resource.De
 		)
 		return
 	}
-	tflog.Trace(ctx, "Deleted user policy", map[string]any{"group": state.Group.ValueString(), "policy": state.Name.ValueString()})
+	tflog.Trace(ctx, "Deleted group policy", map[string]any{"group": state.Group.ValueString(), "policy": state.Name.ValueString()})
 }
 
 func (r *AccountGroupPolicyResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	parts := strings.SplitN(req.ID, ":", 2)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		resp.Diagnostics.AddError("Invalid Import ID", "Import ID must be in the format 'user:policy_name'.")
+		resp.Diagnostics.AddError("Invalid Import ID", "Import ID must be in the format 'group:policy_name'.")
 		return
 	}
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("group"), parts[0])...)
@@ -256,10 +256,10 @@ func (r *AccountGroupPolicyResource) ImportState(ctx context.Context, req resour
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
 }
 
-func (r *AccountGroupPolicyResource) putGroupPolicy(ctx context.Context, user, name, policy string) error {
+func (r *AccountGroupPolicyResource) putGroupPolicy(ctx context.Context, group, name, policy string) error {
 	params := url.Values{}
 	params.Set("Action", "PutGroupPolicy")
-	params.Set("GroupName", user)
+	params.Set("GroupName", group)
 	params.Set("PolicyName", name)
 	params.Set("PolicyDocument", policy)
 	_, err := r.iamClient.DoRequest(ctx, params, "iam")

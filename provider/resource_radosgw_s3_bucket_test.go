@@ -292,6 +292,10 @@ func TestAccRadosgwS3Bucket_caplessUser(t *testing.T) {
 				// Create a capless user with known keys out-of-band, then drive the
 				// bucket resource with a provider configured as that user.
 				PreConfig: func() {
+					t.Cleanup(func() {
+						_, _ = testAccS3ClientWithCreds(accessKey, secretKey).DeleteBucket(testCtx, &s3.DeleteBucketInput{Bucket: aws.String(bucketName)})
+						_ = testAccAdminClient.RemoveUser(testCtx, admin.User{ID: uid})
+					})
 					if _, err := testAccAdminClient.CreateUser(testCtx, admin.User{
 						ID:          uid,
 						DisplayName: uid,
