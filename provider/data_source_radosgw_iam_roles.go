@@ -158,15 +158,15 @@ func (d *RolesDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 
 		allRoles = append(allRoles, response.Result.Roles.Members...)
 
-		if !response.Result.IsTruncated {
+		if !response.Result.IsTruncated || response.Result.Marker == "" || response.Result.Marker == params.Get("Marker") {
 			break
 		}
 		params.Set("Marker", response.Result.Marker)
 	}
 
 	// Filter by regex if provided
-	var filteredNames []string
-	var filteredARNs []string
+	filteredNames := make([]string, 0, len(allRoles))
+	filteredARNs := make([]string, 0, len(allRoles))
 
 	if !config.NameRegex.IsNull() && config.NameRegex.ValueString() != "" {
 		pattern := config.NameRegex.ValueString()

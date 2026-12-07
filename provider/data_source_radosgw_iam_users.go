@@ -100,7 +100,7 @@ func (d *UsersDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	}
 
 	// Filter by regex if provided
-	var filteredUsers []string
+	filteredUsers := make([]string, 0, len(*users))
 	if !config.NameRegex.IsNull() && config.NameRegex.ValueString() != "" {
 		pattern := config.NameRegex.ValueString()
 		re, err := regexp.Compile(pattern)
@@ -124,7 +124,7 @@ func (d *UsersDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 			"matched_users": len(filteredUsers),
 		})
 	} else {
-		filteredUsers = *users
+		filteredUsers = append(filteredUsers, *users...)
 		tflog.Debug(ctx, "Returning all users", map[string]any{
 			"total_users": len(filteredUsers),
 		})

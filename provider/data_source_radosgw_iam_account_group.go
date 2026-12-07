@@ -84,7 +84,7 @@ func (d *IAMAccountGroupDataSource) Read(ctx context.Context, req datasource.Rea
 		return
 	}
 
-	group, err := iamGetGroup(ctx, d.iamClient, config.Name.ValueString())
+	group, members, err := iamGetGroupWithMembers(ctx, d.iamClient, config.Name.ValueString())
 	if err != nil {
 		if errors.Is(err, ErrNoSuchEntity) {
 			resp.Diagnostics.AddError(
@@ -100,14 +100,6 @@ func (d *IAMAccountGroupDataSource) Read(ctx context.Context, req datasource.Rea
 		return
 	}
 
-	members, err := iamGetGroupMembers(ctx, d.iamClient, config.Name.ValueString())
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Error Reading IAM Account Group Members",
-			fmt.Sprintf("Could not read members of group %s: %s", config.Name.ValueString(), err.Error()),
-		)
-		return
-	}
 	usersList, diags := types.ListValueFrom(ctx, types.StringType, members)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
