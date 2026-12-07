@@ -62,6 +62,41 @@ func TestAccRadosgwS3BucketPolicy_update(t *testing.T) {
 	})
 }
 
+func TestAccRadosgwS3BucketPolicy_semanticEquality(t *testing.T) {
+	t.Parallel()
+
+	bucketName := randomName("tf-acc-bucket")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckRadosgwS3BucketDestroy,
+		Steps: []resource.TestStep{
+			// Step 1: Apply pretty-printed heredoc JSON with scalar Action and non-sorted keys.
+			{
+				Config: testAccRadosgwS3BucketPolicyConfig_prettyHeredoc(bucketName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketPolicyExists("radosgw_s3_bucket_policy.test"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket_policy.test", "bucket", bucketName),
+				),
+			},
+			// Step 2: Reformat to compact jsonencode with array Action — must produce an empty plan.
+			{
+				Config:             testAccRadosgwS3BucketPolicyConfig_basic(bucketName),
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: false,
+			},
+			// Step 3: Real semantic change (adding s3:ListBucket) must apply cleanly.
+			{
+				Config: testAccRadosgwS3BucketPolicyConfig_updated(bucketName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketPolicyExists("radosgw_s3_bucket_policy.test"),
+				),
+			},
+		},
+	})
+}
+
 // Helper functions
 
 func testAccCheckRadosgwS3BucketPolicyExists(resourceName string) resource.TestCheckFunc {
@@ -103,6 +138,32 @@ resource "radosgw_s3_bucket_policy" "test" {
       }
     ]
   })
+}
+`, bucketName)
+}
+
+func testAccRadosgwS3BucketPolicyConfig_prettyHeredoc(bucketName string) string {
+	return providerConfig() + fmt.Sprintf(`
+resource "radosgw_s3_bucket" "test" {
+  bucket = %q
+}
+
+resource "radosgw_s3_bucket_policy" "test" {
+  bucket = radosgw_s3_bucket.test.bucket
+
+  policy = <<-EOF
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": "*",
+          "Action": "s3:GetObject",
+          "Resource": "arn:aws:s3:::${radosgw_s3_bucket.test.bucket}/*"
+        }
+      ]
+    }
+  EOF
 }
 `, bucketName)
 }
