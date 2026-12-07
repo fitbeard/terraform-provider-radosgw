@@ -490,11 +490,20 @@ func (r *SNSTopicResource) Update(ctx context.Context, req resource.UpdateReques
 	// Read the existing policy before the upsert — CreateTopic replaces ALL
 	// attributes, so an omitted Policy would be reset to empty.  Including
 	// it in the CreateTopic call preserves it atomically.
-	existingPolicy := ""
-	preAttrs, err := r.readTopicAllAttributes(ctx, state.ARN.ValueString())
-	if err == nil {
-		existingPolicy = preAttrs["Policy"]
+	var preAttrs map[string]string
+	err := retryOnTransientSNSError(ctx, fmt.Sprintf("GetTopicAttributes %s", state.ARN.ValueString()), func() error {
+		var readErr error
+		preAttrs, readErr = r.readTopicAllAttributes(ctx, state.ARN.ValueString())
+		return readErr
+	})
+	if err != nil && !isSNSTopicNotFound(err) {
+		resp.Diagnostics.AddError(
+			"Error Reading SNS Topic Before Update",
+			fmt.Sprintf("Could not read existing attributes for topic %s before update (refusing to overwrite policy): %s", plan.Name.ValueString(), err.Error()),
+		)
+		return
 	}
+	existingPolicy := preAttrs["Policy"]
 
 	// Use CreateTopic as upsert — this atomically sets all topic attributes.
 	params := buildSNSTopicParams(plan)
@@ -508,7 +517,12 @@ func (r *SNSTopicResource) Update(ctx context.Context, req resource.UpdateReques
 		params.Set(fmt.Sprintf("Attributes.entry.%d.value", idx), existingPolicy)
 	}
 
-	body, err := r.iamClient.DoPostRequest(ctx, params, "sns")
+	var body []byte
+	err = retryOnTransientSNSError(ctx, fmt.Sprintf("CreateTopic(update) %s", plan.Name.ValueString()), func() error {
+		var postErr error
+		body, postErr = r.iamClient.DoPostRequest(ctx, params, "sns")
+		return postErr
+	})
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error Updating SNS Topic",

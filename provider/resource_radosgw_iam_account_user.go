@@ -295,6 +295,9 @@ func (r *IAMAccountUserResource) Delete(ctx context.Context, req resource.Delete
 
 	if state.ForceDestroy.ValueBool() {
 		if err := r.purgeUserDependencies(ctx, userName); err != nil {
+			if errors.Is(err, ErrNoSuchEntity) {
+				return
+			}
 			resp.Diagnostics.AddError(
 				"Error Purging IAM Account User Dependencies",
 				fmt.Sprintf("force_destroy could not remove dependencies of user %s: %s", userName, err.Error()),
@@ -307,7 +310,10 @@ func (r *IAMAccountUserResource) Delete(ctx context.Context, req resource.Delete
 	params.Set("Action", "DeleteUser")
 	params.Set("UserName", userName)
 
-	_, err := r.iamClient.DoRequest(ctx, params, "iam")
+	err := retryOnDeleteConflict(ctx, fmt.Sprintf("DeleteUser %s", userName), func() error {
+		_, delErr := r.iamClient.DoRequest(ctx, params, "iam")
+		return delErr
+	})
 	if err != nil {
 		if errors.Is(err, ErrNoSuchEntity) {
 			return
@@ -376,8 +382,22 @@ func (r *IAMAccountUserResource) purgeUserDependencies(ctx context.Context, user
 		p.Set("Action", "DetachUserPolicy")
 		p.Set("UserName", userName)
 		p.Set("PolicyArn", arn)
-		if _, err := r.iamClient.DoRequest(ctx, p, "iam"); err != nil {
+		if _, err := r.iamClient.DoRequest(ctx, p, "iam"); err != nil && !errors.Is(err, ErrNoSuchEntity) {
 			return fmt.Errorf("detaching policy %s: %w", arn, err)
+		}
+	}
+
+	groups, err := iamListGroupsForUser(ctx, r.iamClient, userName)
+	if err != nil {
+		return fmt.Errorf("listing groups for user: %w", err)
+	}
+	for _, group := range groups {
+		p := url.Values{}
+		p.Set("Action", "RemoveUserFromGroup")
+		p.Set("GroupName", group)
+		p.Set("UserName", userName)
+		if _, err := r.iamClient.DoRequest(ctx, p, "iam"); err != nil && !errors.Is(err, ErrNoSuchEntity) {
+			return fmt.Errorf("removing user from group %s: %w", group, err)
 		}
 	}
 

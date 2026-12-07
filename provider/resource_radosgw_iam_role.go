@@ -518,7 +518,10 @@ func (r *RoleResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	params.Set("Action", "DeleteRole")
 	params.Set("RoleName", state.Name.ValueString())
 
-	_, err := r.iamClient.DoRequest(ctx, params, "iam")
+	err := retryOnDeleteConflict(ctx, fmt.Sprintf("DeleteRole %s", state.Name.ValueString()), func() error {
+		_, delErr := r.iamClient.DoRequest(ctx, params, "iam")
+		return delErr
+	})
 	if err != nil {
 		if errors.Is(err, ErrNoSuchEntity) {
 			tflog.Info(ctx, "Role already deleted", map[string]any{
