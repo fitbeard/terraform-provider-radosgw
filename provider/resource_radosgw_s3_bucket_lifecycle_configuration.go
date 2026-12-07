@@ -595,7 +595,7 @@ func (r *BucketLifecycleResource) buildLifecycleConfiguration(ctx context.Contex
 				exp := expirations[0]
 				s3Exp := &s3types.LifecycleExpiration{}
 				if !exp.Days.IsNull() {
-					s3Exp.Days = aws.Int32(int32(exp.Days.ValueInt64()))
+					s3Exp.Days = aws.Int32(safeInt64ToInt32(exp.Days.ValueInt64()))
 				}
 				if !exp.ExpiredObjectDeleteMarker.IsNull() {
 					s3Exp.ExpiredObjectDeleteMarker = aws.Bool(exp.ExpiredObjectDeleteMarker.ValueBool())
@@ -610,7 +610,7 @@ func (r *BucketLifecycleResource) buildLifecycleConfiguration(ctx context.Contex
 			diags.Append(rule.Transition.ElementsAs(ctx, &transitions, false)...)
 			for _, t := range transitions {
 				s3Rule.Transitions = append(s3Rule.Transitions, s3types.Transition{
-					Days:         aws.Int32(int32(t.Days.ValueInt64())),
+					Days:         aws.Int32(safeInt64ToInt32(t.Days.ValueInt64())),
 					StorageClass: s3types.TransitionStorageClass(t.StorageClass.ValueString()),
 				})
 			}
@@ -623,10 +623,10 @@ func (r *BucketLifecycleResource) buildLifecycleConfiguration(ctx context.Contex
 			if len(nves) > 0 {
 				nve := nves[0]
 				s3Nve := &s3types.NoncurrentVersionExpiration{
-					NoncurrentDays: aws.Int32(int32(nve.NoncurrentDays.ValueInt64())),
+					NoncurrentDays: aws.Int32(safeInt64ToInt32(nve.NoncurrentDays.ValueInt64())),
 				}
 				if !nve.NewerNoncurrentVersions.IsNull() {
-					s3Nve.NewerNoncurrentVersions = aws.Int32(int32(nve.NewerNoncurrentVersions.ValueInt64()))
+					s3Nve.NewerNoncurrentVersions = aws.Int32(safeInt64ToInt32(nve.NewerNoncurrentVersions.ValueInt64()))
 				}
 				s3Rule.NoncurrentVersionExpiration = s3Nve
 			}
@@ -638,11 +638,11 @@ func (r *BucketLifecycleResource) buildLifecycleConfiguration(ctx context.Contex
 			diags.Append(rule.NoncurrentVersionTransition.ElementsAs(ctx, &nvts, false)...)
 			for _, nvt := range nvts {
 				s3Nvt := s3types.NoncurrentVersionTransition{
-					NoncurrentDays: aws.Int32(int32(nvt.NoncurrentDays.ValueInt64())),
+					NoncurrentDays: aws.Int32(safeInt64ToInt32(nvt.NoncurrentDays.ValueInt64())),
 					StorageClass:   s3types.TransitionStorageClass(nvt.StorageClass.ValueString()),
 				}
 				if !nvt.NewerNoncurrentVersions.IsNull() {
-					s3Nvt.NewerNoncurrentVersions = aws.Int32(int32(nvt.NewerNoncurrentVersions.ValueInt64()))
+					s3Nvt.NewerNoncurrentVersions = aws.Int32(safeInt64ToInt32(nvt.NewerNoncurrentVersions.ValueInt64()))
 				}
 				s3Rule.NoncurrentVersionTransitions = append(s3Rule.NoncurrentVersionTransitions, s3Nvt)
 			}
@@ -655,7 +655,7 @@ func (r *BucketLifecycleResource) buildLifecycleConfiguration(ctx context.Contex
 			if len(aborts) > 0 {
 				abort := aborts[0]
 				s3Rule.AbortIncompleteMultipartUpload = &s3types.AbortIncompleteMultipartUpload{
-					DaysAfterInitiation: aws.Int32(int32(abort.DaysAfterInitiation.ValueInt64())),
+					DaysAfterInitiation: aws.Int32(safeInt64ToInt32(abort.DaysAfterInitiation.ValueInt64())),
 				}
 			}
 		}

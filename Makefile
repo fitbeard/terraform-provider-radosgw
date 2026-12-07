@@ -11,6 +11,7 @@ PLUGIN_DIR = ~/.terraform.d/plugins/$(HOSTNAME)/$(NAMESPACE)/$(NAME)/$(VERSION)/
 
 # Ceph development cluster settings
 CEPH_DIR ?= /tmp/ceph-dev
+CEPH_VERSION ?=
 CEPH_CONF = $(CEPH_DIR)/ceph.conf
 RGW_PORT = 7480
 RGW_ENDPOINT = http://127.0.0.1:$(RGW_PORT)
@@ -28,7 +29,7 @@ OIDC_ISSUER ?= http://$(OIDC_HOST):9080
 
 # Test settings
 TEST_DIR = test
-TEST_TIMEOUT = 5m
+TEST_TIMEOUT ?= 5m
 TEST_PARALLEL = 10
 TEST_USER = admin
 TEST_ACCESS_KEY = admin
@@ -85,7 +86,7 @@ verify: fmt-check lint vet ## Run all verification checks
 
 .PHONY: test
 test: ## Run unit tests
-	go test -v -cover -timeout=120s -parallel=$(TEST_PARALLEL) ./...
+	go test -race -v -cover -timeout=120s -parallel=$(TEST_PARALLEL) ./...
 
 .PHONY: testacc
 testacc: ## Run acceptance tests (requires running Ceph cluster)
@@ -95,7 +96,7 @@ testacc: ## Run acceptance tests (requires running Ceph cluster)
 	RADOSGW_SECRET_KEY=$(TEST_SECRET_KEY) \
 	RADOSGW_OIDC_ISSUER=$(OIDC_ISSUER) \
 	RADOSGW_CEPH_VERSION=$(CEPH_VERSION) \
-	go test -v -cover -timeout $(TEST_TIMEOUT) ./...
+	go test -race -v -cover -timeout $(TEST_TIMEOUT) ./...
 
 # =============================================================================
 # Documentation
@@ -283,8 +284,7 @@ ci-cleanup: ceph-stop oidc-stop ## CI: Cleanup after tests
 # =============================================================================
 
 .PHONY: clean
-clean: ## Clean generated files
-	rm -rf docs/
+clean: ## Clean build artifacts and local Terraform test state
 	rm -f terraform-provider-$(NAME)
 	rm -rf $(TEST_DIR)/.terraform $(TEST_DIR)/.terraform.lock.hcl
 	rm -f $(TEST_DIR)/terraform.tfstate $(TEST_DIR)/terraform.tfstate.backup
@@ -309,6 +309,6 @@ help: ## Show this help message
 	@echo "Environment Variables:"
 	@echo "  CEPH_DIR        Ceph cluster directory (default: /tmp/ceph-dev)"
 	@echo "  CEPH_VERSION    Ceph version for version-specific tests"
-	@echo "  TEST_TIMEOUT    Acceptance test timeout (default: 120m)"
+	@echo "  TEST_TIMEOUT    Acceptance test timeout (default: $(TEST_TIMEOUT))"
 	@echo "  OIDC_ISSUER     Local OIDC provider issuer (default: http://localhost:9080)"
 	@echo ""

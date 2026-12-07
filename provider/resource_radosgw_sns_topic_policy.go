@@ -387,13 +387,12 @@ func normalizePolicyStatement(stmt map[string]any) {
 	// (data source does this in buildPrincipals)
 	for _, key := range []string{"Principal", "NotPrincipal"} {
 		if v, ok := stmt[key]; ok {
-			switch p := v.(type) {
-			case map[string]any:
+			if p, ok := v.(map[string]any); ok {
 				for pk, pv := range p {
 					p[pk] = collapseSingleElementSlice(pv)
 				}
-				// "*" or other scalar left as-is
 			}
+			// "*" or other scalar left as-is
 		}
 	}
 }

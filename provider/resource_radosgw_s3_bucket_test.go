@@ -246,7 +246,7 @@ func testAccCheckRadosgwS3BucketExists(resourceName string) resource.TestCheckFu
 		// Check bucket exists using admin API
 		_, err := testAccAdminClient.GetBucketInfo(testCtx, admin.Bucket{Bucket: adminBucketName})
 		if err != nil {
-			return fmt.Errorf("error fetching bucket %s: %s", adminBucketName, err)
+			return fmt.Errorf("error fetching bucket %s: %w", adminBucketName, err)
 		}
 
 		return nil

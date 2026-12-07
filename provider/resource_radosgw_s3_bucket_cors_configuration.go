@@ -341,7 +341,7 @@ func expandCorsConfiguration(ctx context.Context, model S3BucketCorsConfiguratio
 		s3Rule.ExposeHeaders = expandStringSet(ctx, rule.ExposeHeaders, &allDiags)
 
 		if !rule.MaxAgeSeconds.IsNull() {
-			s3Rule.MaxAgeSeconds = aws.Int32(int32(rule.MaxAgeSeconds.ValueInt64()))
+			s3Rule.MaxAgeSeconds = aws.Int32(safeInt64ToInt32(rule.MaxAgeSeconds.ValueInt64()))
 		}
 
 		config.CORSRules = append(config.CORSRules, s3Rule)
