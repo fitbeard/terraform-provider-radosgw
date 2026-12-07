@@ -290,8 +290,10 @@ func (r *SNSTopicPolicyResource) setTopicPolicy(ctx context.Context, arn, policy
 	params.Set("AttributeName", "Policy")
 	params.Set("AttributeValue", policy)
 
-	_, err := r.iamClient.DoPostRequest(ctx, params, "sns")
-	return err
+	return retryOnTransientSNSError(ctx, fmt.Sprintf("SetTopicAttributes %s", arn), func() error {
+		_, err := r.iamClient.DoPostRequest(ctx, params, "sns")
+		return err
+	})
 }
 
 // readTopicAttributes calls GetTopicAttributes and returns all key-value pairs.

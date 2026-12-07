@@ -103,6 +103,45 @@ func iamListAttachedUserPolicyARNs(ctx context.Context, c *IAMClient, userName s
 	return response.Result.PolicyARNs, nil
 }
 
+type listGroupsForUserResponseXML struct {
+	XMLName xml.Name `xml:"ListGroupsForUserResponse"`
+	Result  struct {
+		GroupNames  []string `xml:"Groups>member>GroupName"`
+		IsTruncated bool     `xml:"IsTruncated"`
+		Marker      string   `xml:"Marker"`
+	} `xml:"ListGroupsForUserResult"`
+}
+
+// iamListGroupsForUser returns all IAM group names a user belongs to,
+// paginating through IsTruncated/Marker.
+func iamListGroupsForUser(ctx context.Context, c *IAMClient, userName string) ([]string, error) {
+	var groups []string
+	marker := ""
+	for {
+		params := url.Values{}
+		params.Set("Action", "ListGroupsForUser")
+		params.Set("UserName", userName)
+		if marker != "" {
+			params.Set("Marker", marker)
+		}
+
+		body, err := c.DoRequest(ctx, params, "iam")
+		if err != nil {
+			return nil, err
+		}
+		var response listGroupsForUserResponseXML
+		if err := xml.Unmarshal(body, &response); err != nil {
+			return nil, fmt.Errorf("could not parse ListGroupsForUser response: %w", err)
+		}
+		groups = append(groups, response.Result.GroupNames...)
+		if !response.Result.IsTruncated || response.Result.Marker == "" {
+			break
+		}
+		marker = response.Result.Marker
+	}
+	return groups, nil
+}
+
 // iamGetUser fetches a single IAM user via GetUser.
 func iamGetUser(ctx context.Context, c *IAMClient, userName string) (iamUserXML, error) {
 	params := url.Values{}

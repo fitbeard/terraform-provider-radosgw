@@ -604,9 +604,11 @@ func (r *BucketResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		// Prefer the Admin API (purge-objects) — backward compatible for users
 		// with the buckets cap.
 		purge := true
-		err := r.client.Admin.RemoveBucket(ctx, admin.Bucket{
-			Bucket:      bucketName,
-			PurgeObject: &purge,
+		err := retryOnConcurrentModification(ctx, fmt.Sprintf("RemoveBucket %s", bucketName), func() error {
+			return r.client.Admin.RemoveBucket(ctx, admin.Bucket{
+				Bucket:      bucketName,
+				PurgeObject: &purge,
+			})
 		})
 		if err == nil {
 			// deleted via admin
@@ -893,7 +895,9 @@ func (r *BucketResource) setBucketQuota(ctx context.Context, bucketName string, 
 		quotaSpec.MaxObjects = &maxObjects
 	}
 
-	return r.client.Admin.SetIndividualBucketQuota(ctx, quotaSpec)
+	return retryOnConcurrentModification(ctx, fmt.Sprintf("SetIndividualBucketQuota %s", bucketName), func() error {
+		return r.client.Admin.SetIndividualBucketQuota(ctx, quotaSpec)
+	})
 }
 
 // BucketQuotaModel represents bucket quota settings.

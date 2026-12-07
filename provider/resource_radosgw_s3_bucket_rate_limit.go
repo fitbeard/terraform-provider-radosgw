@@ -236,7 +236,10 @@ func (r *S3BucketRateLimitResource) Create(ctx context.Context, req resource.Cre
 	bucketID := rateLimitBucketID(plan.Tenant.ValueString(), plan.Bucket.ValueString())
 
 	spec := buildRateLimitSpec(bucketID, plan, r.listDeleteOpsSupported())
-	if err := r.client.Admin.SetIndividualBucketRateLimit(ctx, spec); err != nil {
+	err := retryOnConcurrentModification(ctx, fmt.Sprintf("SetIndividualBucketRateLimit %s", bucketID), func() error {
+		return r.client.Admin.SetIndividualBucketRateLimit(ctx, spec)
+	})
+	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error Setting Bucket Rate Limit",
 			rateLimitErrorDetail("set rate limit on", bucketID, err),
@@ -293,7 +296,10 @@ func (r *S3BucketRateLimitResource) Update(ctx context.Context, req resource.Upd
 	bucketID := rateLimitBucketID(plan.Tenant.ValueString(), plan.Bucket.ValueString())
 
 	spec := buildRateLimitSpec(bucketID, plan, r.listDeleteOpsSupported())
-	if err := r.client.Admin.SetIndividualBucketRateLimit(ctx, spec); err != nil {
+	err := retryOnConcurrentModification(ctx, fmt.Sprintf("SetIndividualBucketRateLimit %s", bucketID), func() error {
+		return r.client.Admin.SetIndividualBucketRateLimit(ctx, spec)
+	})
+	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error Updating Bucket Rate Limit",
 			rateLimitErrorDetail("update rate limit on", bucketID, err),
@@ -337,7 +343,10 @@ func (r *S3BucketRateLimitResource) Delete(ctx context.Context, req resource.Del
 		spec.MaxListOps = &zero
 		spec.MaxDeleteOps = &zero
 	}
-	if err := r.client.Admin.SetIndividualBucketRateLimit(ctx, spec); err != nil {
+	err := retryOnConcurrentModification(ctx, fmt.Sprintf("SetIndividualBucketRateLimit(reset) %s", bucketID), func() error {
+		return r.client.Admin.SetIndividualBucketRateLimit(ctx, spec)
+	})
+	if err != nil {
 		// If the bucket is already gone there is nothing to reset.
 		if errors.Is(err, admin.ErrNoSuchBucket) {
 			return
