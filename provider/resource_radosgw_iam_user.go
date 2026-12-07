@@ -214,9 +214,14 @@ func (r *UserResource) ValidateConfig(ctx context.Context, req resource.Validate
 		return
 	}
 
+	// account_id is considered configured when non-null and either unknown (e.g.
+	// referencing another resource) or a non-empty string. Explicit empty string
+	// ("") means no account assignment, matching Create/Update behavior.
+	accountIDUnset := data.AccountID.IsNull() || (!data.AccountID.IsUnknown() && data.AccountID.ValueString() == "")
+
 	// account_root only makes sense inside an account. A known-true account_root
-	// with a null account_id is a configuration error.
-	if data.AccountRoot.ValueBool() && data.AccountID.IsNull() {
+	// with a null or empty account_id is a configuration error.
+	if data.AccountRoot.ValueBool() && accountIDUnset {
 		resp.Diagnostics.AddAttributeError(
 			path.Root("account_root"),
 			"Invalid account_root",
@@ -227,7 +232,7 @@ func (r *UserResource) ValidateConfig(ctx context.Context, req resource.Validate
 	// When the user is assigned to an account (account_id configured, even if its
 	// value is not yet known), RadosGW derives an IAM user name from display_name,
 	// which rejects whitespace with "UserName contains invalid characters".
-	if !data.AccountID.IsNull() && !data.DisplayName.IsNull() && !data.DisplayName.IsUnknown() {
+	if !accountIDUnset && !data.DisplayName.IsNull() && !data.DisplayName.IsUnknown() {
 		if strings.ContainsFunc(data.DisplayName.ValueString(), unicode.IsSpace) {
 			resp.Diagnostics.AddAttributeError(
 				path.Root("display_name"),
@@ -476,7 +481,7 @@ func (r *UserResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	err := retryOnConcurrentModification(ctx, fmt.Sprintf("RemoveUser %s", fullUserID), func() error {
 		return r.client.Admin.RemoveUser(ctx, admin.User{ID: fullUserID})
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, admin.ErrNoSuchUser) {
 		resp.Diagnostics.AddError(
 			"Error Deleting RadosGW User",
 			"Could not delete user, unexpected error: "+err.Error(),

@@ -181,13 +181,13 @@ func (d *QuotaDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	}
 
 	if quotaSpec.MaxSize != nil {
-		config.MaxSize = types.Int64Value(*quotaSpec.MaxSize)
+		config.MaxSize = types.Int64Value(normalizeQuotaLimit(*quotaSpec.MaxSize))
 	} else {
 		config.MaxSize = types.Int64Value(-1)
 	}
 
 	if quotaSpec.MaxObjects != nil {
-		config.MaxObjects = types.Int64Value(*quotaSpec.MaxObjects)
+		config.MaxObjects = types.Int64Value(normalizeQuotaLimit(*quotaSpec.MaxObjects))
 	} else {
 		config.MaxObjects = types.Int64Value(-1)
 	}

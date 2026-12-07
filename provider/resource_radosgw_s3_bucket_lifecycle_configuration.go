@@ -900,7 +900,7 @@ func (r *BucketLifecycleResource) flattenLifecycleRules(ctx context.Context, s3R
 
 // flattenLifecycleFilter converts AWS SDK filter to Terraform state.
 func (r *BucketLifecycleResource) flattenLifecycleFilter(ctx context.Context, filter *s3types.LifecycleRuleFilter) types.List {
-	if filter == nil {
+	if filter == nil || (filter.And == nil && filter.Tag == nil && (filter.Prefix == nil || *filter.Prefix == "")) {
 		return types.ListNull(types.ObjectType{AttrTypes: lifecycleFilterAttrTypes()})
 	}
 

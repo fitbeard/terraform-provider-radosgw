@@ -52,7 +52,7 @@ func resolveUserID(ctx context.Context, client *RadosgwClient, userID string) (s
 
 	users, listErr := client.Admin.GetUsers(ctx)
 	if listErr != nil {
-		return "", fmt.Errorf("user %q was not found directly and tenant lookup failed: %w; for tenant users, use the tenant-qualified format tenant$user_id", userID, listErr)
+		return "", fmt.Errorf("user %q was not found directly (%w) and tenant lookup failed (%w); for tenant users, use the tenant-qualified format tenant$user_id", userID, err, listErr)
 	}
 	if users == nil {
 		return "", err

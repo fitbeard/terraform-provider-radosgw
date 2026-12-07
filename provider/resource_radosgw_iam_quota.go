@@ -247,15 +247,15 @@ func (r *QuotaResource) Read(ctx context.Context, req resource.ReadRequest, resp
 		data.Enabled = types.BoolValue(*quotaSpec.Enabled)
 	}
 
-	// Set max_size from response
+	// Set max_size from response (normalize negative RGW unlimited sentinels such as -1024 to -1)
 	if quotaSpec.MaxSize != nil {
-		data.MaxSize = types.Int64Value(*quotaSpec.MaxSize)
+		data.MaxSize = types.Int64Value(normalizeQuotaLimit(*quotaSpec.MaxSize))
 	} else {
 		data.MaxSize = types.Int64Value(-1)
 	}
 
 	if quotaSpec.MaxObjects != nil {
-		data.MaxObjects = types.Int64Value(*quotaSpec.MaxObjects)
+		data.MaxObjects = types.Int64Value(normalizeQuotaLimit(*quotaSpec.MaxObjects))
 	} else {
 		data.MaxObjects = types.Int64Value(-1)
 	}
