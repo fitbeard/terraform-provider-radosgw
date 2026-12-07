@@ -172,7 +172,7 @@ func (r *S3BucketRateLimitResource) listDeleteOpsSupported() bool {
 func (r *S3BucketRateLimitResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	// Nothing to check on destroy, before the provider client is configured, or
 	// when the target release supports these fields.
-	if req.Plan.Raw.IsNull() || r.listDeleteOpsSupported() {
+	if req.Plan.Raw.IsNull() || r.client == nil || r.listDeleteOpsSupported() {
 		return
 	}
 

@@ -212,7 +212,7 @@ func (r *S3BucketCorsConfigurationResource) Read(ctx context.Context, req resour
 		Bucket: aws.String(bucket),
 	})
 	if err != nil {
-		if isS3NoSuchCORSConfiguration(err) {
+		if isS3NoSuchCORSConfiguration(err) || isS3BucketNotFound(err) {
 			tflog.Info(ctx, "S3 bucket CORS configuration not found, removing from state", map[string]any{"bucket": bucket})
 			resp.State.RemoveResource(ctx)
 			return
@@ -265,7 +265,7 @@ func (r *S3BucketCorsConfigurationResource) Delete(ctx context.Context, req reso
 		Bucket: aws.String(bucket),
 	})
 	if err != nil {
-		if isS3NoSuchCORSConfiguration(err) {
+		if isS3NoSuchCORSConfiguration(err) || isS3BucketNotFound(err) {
 			return
 		}
 		resp.Diagnostics.AddError(

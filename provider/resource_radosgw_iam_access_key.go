@@ -553,7 +553,7 @@ func (r *KeyResource) Delete(ctx context.Context, req resource.DeleteRequest, re
 		return r.client.Admin.RemoveKey(ctx, keySpec)
 	})
 
-	if err != nil && !errors.Is(err, admin.ErrNoSuchKey) {
+	if err != nil && !errors.Is(err, admin.ErrNoSuchKey) && !errors.Is(err, admin.ErrNoSuchUser) {
 		resp.Diagnostics.AddError(
 			"Error Deleting Key",
 			fmt.Sprintf("Could not delete key: %s", err.Error()),

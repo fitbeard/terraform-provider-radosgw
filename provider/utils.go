@@ -367,3 +367,12 @@ func safeInt64ToInt32(v int64) int32 {
 	}
 	return int32(v)
 }
+
+// normalizeQuotaLimit maps RadosGW's negative unlimited quota sentinel values
+// (such as -1 or -1024 when max_size_kb=-1 is converted to bytes) to -1.
+func normalizeQuotaLimit(v int64) int64 {
+	if v < 0 {
+		return -1
+	}
+	return v
+}

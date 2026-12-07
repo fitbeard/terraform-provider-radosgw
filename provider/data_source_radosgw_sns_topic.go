@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -165,14 +166,25 @@ func (d *SNSTopicDataSource) Read(ctx context.Context, req datasource.ReadReques
 		"name": topicName,
 	})
 
-	// Construct the ARN from the topic name and call GetTopicAttributes
+	// Fast path: try the default zonegroup / empty tenant ARN first. If not
+	// found, fall back to ListTopics so non-default zonegroups and tenant-owned
+	// topics are resolved accurately.
 	topicARN := fmt.Sprintf("arn:aws:sns:default::%s", topicName)
-
-	params := url.Values{}
-	params.Set("Action", "GetTopicAttributes")
-	params.Set("TopicArn", topicARN)
-
-	body, err := d.iamClient.DoPostRequest(ctx, params, "sns")
+	body, err := getSNSTopicAttributesRaw(ctx, d.iamClient, topicARN)
+	if err != nil && isSNSTopicNotFound(err) {
+		resolvedARN, found, listErr := findSNSTopicARNByName(ctx, d.iamClient, topicName)
+		if listErr != nil {
+			resp.Diagnostics.AddError(
+				"Error Listing SNS Topics",
+				fmt.Sprintf("Could not list SNS topics while looking up %q: %s", topicName, listErr.Error()),
+			)
+			return
+		}
+		if found && resolvedARN != topicARN {
+			topicARN = resolvedARN
+			body, err = getSNSTopicAttributesRaw(ctx, d.iamClient, topicARN)
+		}
+	}
 	if err != nil {
 		if isSNSTopicNotFound(err) {
 			resp.Diagnostics.AddError(
@@ -259,4 +271,66 @@ func (d *SNSTopicDataSource) Read(ctx context.Context, req datasource.ReadReques
 	})
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &config)...)
+}
+
+type listSNSTopicsResponseXML struct {
+	XMLName xml.Name `xml:"ListTopicsResponse"`
+	Result  struct {
+		Topics    []string `xml:"Topics>member>TopicArn"`
+		NextToken string   `xml:"NextToken"`
+	} `xml:"ListTopicsResult"`
+}
+
+func getSNSTopicAttributesRaw(ctx context.Context, c *IAMClient, topicARN string) ([]byte, error) {
+	params := url.Values{}
+	params.Set("Action", "GetTopicAttributes")
+	params.Set("TopicArn", topicARN)
+	return c.DoPostRequest(ctx, params, "sns")
+}
+
+// findSNSTopicARNByName paginates SNS ListTopics to resolve a topic's ARN by
+// its name component (after the last ':'), supporting non-default zonegroups
+// and tenant-owned topics.
+func findSNSTopicARNByName(ctx context.Context, c *IAMClient, topicName string) (string, bool, error) {
+	nextToken := ""
+	for {
+		params := url.Values{}
+		params.Set("Action", "ListTopics")
+		if nextToken != "" {
+			params.Set("NextToken", nextToken)
+		}
+
+		body, err := c.DoPostRequest(ctx, params, "sns")
+		if err != nil {
+			return "", false, err
+		}
+
+		var response listSNSTopicsResponseXML
+		if err := xml.Unmarshal(body, &response); err != nil {
+			return "", false, fmt.Errorf("could not parse ListTopics response: %w", err)
+		}
+
+		for _, arn := range response.Result.Topics {
+			if snsTopicNameFromARN(arn) == topicName {
+				return arn, true, nil
+			}
+		}
+
+		if response.Result.NextToken == "" || response.Result.NextToken == nextToken {
+			break
+		}
+		nextToken = response.Result.NextToken
+	}
+
+	return "", false, nil
+}
+
+// snsTopicNameFromARN extracts the topic name after the final ':' in an SNS
+// ARN (arn:aws:sns:<zonegroup>:<tenant>:<name>).
+func snsTopicNameFromARN(arn string) string {
+	idx := strings.LastIndex(arn, ":")
+	if idx < 0 || idx == len(arn)-1 {
+		return ""
+	}
+	return arn[idx+1:]
 }

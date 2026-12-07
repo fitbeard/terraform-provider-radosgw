@@ -300,10 +300,10 @@ func (d *BucketDataSource) populateModelFromBucketInfo(ctx context.Context, data
 		quotaValues["enabled"] = types.BoolValue(*info.BucketQuota.Enabled)
 	}
 	if info.BucketQuota.MaxSize != nil {
-		quotaValues["max_size"] = types.Int64Value(*info.BucketQuota.MaxSize)
+		quotaValues["max_size"] = types.Int64Value(normalizeQuotaLimit(*info.BucketQuota.MaxSize))
 	}
 	if info.BucketQuota.MaxObjects != nil {
-		quotaValues["max_objects"] = types.Int64Value(*info.BucketQuota.MaxObjects)
+		quotaValues["max_objects"] = types.Int64Value(normalizeQuotaLimit(*info.BucketQuota.MaxObjects))
 	}
 
 	quotaObj, diags := types.ObjectValue(bucketQuotaAttrTypes(), quotaValues)

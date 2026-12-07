@@ -380,7 +380,7 @@ func (r *S3BucketWebsiteConfigurationResource) Read(ctx context.Context, req res
 		Bucket: aws.String(bucket),
 	})
 	if err != nil {
-		if isS3NoSuchWebsiteConfiguration(err) {
+		if isS3NoSuchWebsiteConfiguration(err) || isS3BucketNotFound(err) {
 			tflog.Info(ctx, "S3 bucket website configuration not found, removing from state", map[string]any{
 				"bucket": bucket,
 			})
@@ -457,7 +457,7 @@ func (r *S3BucketWebsiteConfigurationResource) Delete(ctx context.Context, req r
 		Bucket: aws.String(bucket),
 	})
 	if err != nil {
-		if isS3NoSuchWebsiteConfiguration(err) {
+		if isS3NoSuchWebsiteConfiguration(err) || isS3BucketNotFound(err) {
 			return
 		}
 		resp.Diagnostics.AddError(
