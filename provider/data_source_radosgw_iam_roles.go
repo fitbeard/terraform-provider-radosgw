@@ -165,8 +165,8 @@ func (d *RolesDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	}
 
 	// Filter by regex if provided
-	var filteredNames []string
-	var filteredARNs []string
+	filteredNames := make([]string, 0, len(allRoles))
+	filteredARNs := make([]string, 0, len(allRoles))
 
 	if !config.NameRegex.IsNull() && config.NameRegex.ValueString() != "" {
 		pattern := config.NameRegex.ValueString()
