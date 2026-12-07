@@ -582,7 +582,7 @@ func listRoleTags(ctx context.Context, iamClient *IAMClient, roleName string) (m
 			tags[key] = value
 		}
 
-		if !response.Result.IsTruncated {
+		if !response.Result.IsTruncated || response.Result.Marker == "" || response.Result.Marker == params.Get("Marker") {
 			break
 		}
 		params.Set("Marker", response.Result.Marker)

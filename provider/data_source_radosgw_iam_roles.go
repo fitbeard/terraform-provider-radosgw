@@ -158,7 +158,7 @@ func (d *RolesDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 
 		allRoles = append(allRoles, response.Result.Roles.Members...)
 
-		if !response.Result.IsTruncated {
+		if !response.Result.IsTruncated || response.Result.Marker == "" || response.Result.Marker == params.Get("Marker") {
 			break
 		}
 		params.Set("Marker", response.Result.Marker)

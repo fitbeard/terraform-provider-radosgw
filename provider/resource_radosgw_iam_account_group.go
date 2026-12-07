@@ -53,13 +53,6 @@ type createGroupResponseXML struct {
 	} `xml:"CreateGroupResult"`
 }
 
-type getGroupResponseXML struct {
-	XMLName xml.Name `xml:"GetGroupResponse"`
-	Result  struct {
-		Group iamGroupXML `xml:"Group"`
-	} `xml:"GetGroupResult"`
-}
-
 func (r *IAMAccountGroupResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_iam_account_group"
 }
