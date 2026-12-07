@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -68,7 +67,7 @@ func assumeRole(ctx context.Context, client *IAMClient, p assumeRoleParams) (sts
 		} `xml:"AssumeRoleResult"`
 	}
 	if err := xml.Unmarshal(body, &resp); err != nil {
-		return stsCredentials{}, fmt.Errorf("could not parse AssumeRole response: %w (body: %s)", err, string(body))
+		return stsCredentials{}, fmt.Errorf("could not parse AssumeRole response: %w", err)
 	}
 
 	creds := stsCredentials{
@@ -78,8 +77,8 @@ func assumeRole(ctx context.Context, client *IAMClient, p assumeRoleParams) (sts
 		Expiration:      resp.Result.Credentials.Expiration,
 		AssumedRoleARN:  resp.Result.AssumedRoleUser.Arn,
 	}
-	if creds.AccessKeyID == "" || creds.SecretAccessKey == "" {
-		return stsCredentials{}, fmt.Errorf("AssumeRole returned no credentials (body: %s)", string(body))
+	if creds.AccessKeyID == "" || creds.SecretAccessKey == "" || creds.SessionToken == "" {
+		return stsCredentials{}, fmt.Errorf("AssumeRole returned incomplete temporary credentials")
 	}
 	return creds, nil
 }
@@ -166,12 +165,12 @@ func assumeRoleWithWebIdentity(ctx context.Context, endpoint string, httpClient 
 		return stsCredentials{}, fmt.Errorf("AssumeRoleWithWebIdentity request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponseBody(resp.Body)
 	if err != nil {
 		return stsCredentials{}, fmt.Errorf("could not read AssumeRoleWithWebIdentity response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return stsCredentials{}, fmt.Errorf("AssumeRoleWithWebIdentity returned HTTP %d: %s", resp.StatusCode, string(body))
+		return stsCredentials{}, parseIAMErrorResponse(resp.StatusCode, body, "AssumeRoleWithWebIdentity")
 	}
 
 	var out struct {
@@ -188,7 +187,7 @@ func assumeRoleWithWebIdentity(ctx context.Context, endpoint string, httpClient 
 		} `xml:"AssumeRoleWithWebIdentityResult"`
 	}
 	if err := xml.Unmarshal(body, &out); err != nil {
-		return stsCredentials{}, fmt.Errorf("could not parse AssumeRoleWithWebIdentity response: %w (body: %s)", err, string(body))
+		return stsCredentials{}, fmt.Errorf("could not parse AssumeRoleWithWebIdentity response: %w", err)
 	}
 
 	creds := stsCredentials{
@@ -198,8 +197,8 @@ func assumeRoleWithWebIdentity(ctx context.Context, endpoint string, httpClient 
 		Expiration:      out.Result.Credentials.Expiration,
 		AssumedRoleARN:  out.Result.AssumedRoleUser.Arn,
 	}
-	if creds.AccessKeyID == "" || creds.SecretAccessKey == "" {
-		return stsCredentials{}, fmt.Errorf("AssumeRoleWithWebIdentity returned no credentials (body: %s)", string(body))
+	if creds.AccessKeyID == "" || creds.SecretAccessKey == "" || creds.SessionToken == "" {
+		return stsCredentials{}, fmt.Errorf("AssumeRoleWithWebIdentity returned incomplete temporary credentials")
 	}
 	return creds, nil
 }

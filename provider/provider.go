@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,6 +141,34 @@ func disableS3ControlHostPrefix(stack *middleware.Stack) error {
 	return nil
 }
 
+const (
+	defaultMaxIdleConns        = 64
+	defaultMaxIdleConnsPerHost = 32
+)
+
+// newHTTPClient constructs an *http.Client by cloning http.DefaultTransport so
+// proxy environment variables (HTTP_PROXY/HTTPS_PROXY/NO_PROXY), dial/TLS
+// handshake timeouts, idle connection reaping, and HTTP/2 remain active while
+// raising per-host idle connection limits for Terraform's parallel execution.
+func newHTTPClient(tlsConfig *tls.Config) *http.Client {
+	var transport *http.Transport
+	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = dt.Clone()
+	} else {
+		transport = &http.Transport{}
+	}
+	transport.TLSClientConfig = tlsConfig
+	if transport.MaxIdleConns < defaultMaxIdleConns {
+		transport.MaxIdleConns = defaultMaxIdleConns
+	}
+	if transport.MaxIdleConnsPerHost < defaultMaxIdleConnsPerHost {
+		transport.MaxIdleConnsPerHost = defaultMaxIdleConnsPerHost
+	}
+	return &http.Client{
+		Transport: transport,
+	}
+}
+
 // s3controlPlainEndpointResolver resolves every S3 Control request to the plain
 // configured endpoint. The default s3control endpoint ruleset folds the account
 // id into the hostname (<account-id>.<host>); RadosGW ignores the hostname and
@@ -147,9 +176,13 @@ func disableS3ControlHostPrefix(stack *middleware.Stack) error {
 // avoid requiring wildcard DNS.
 type s3controlPlainEndpointResolver struct {
 	endpoint string
+	uri      *url.URL
 }
 
 func (r s3controlPlainEndpointResolver) ResolveEndpoint(_ context.Context, _ s3control.EndpointParameters) (smithyendpoints.Endpoint, error) {
+	if r.uri != nil {
+		return smithyendpoints.Endpoint{URI: *r.uri}, nil
+	}
 	u, err := url.Parse(r.endpoint)
 	if err != nil {
 		return smithyendpoints.Endpoint{}, err
@@ -333,7 +366,7 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 	endpoint := os.Getenv("RADOSGW_ENDPOINT")
 	accessKey := os.Getenv("RADOSGW_ACCESS_KEY")
 	secretKey := os.Getenv("RADOSGW_SECRET_KEY")
-	tlsInsecureSkipVerify := os.Getenv("RADOSGW_TLS_INSECURE_SKIP_VERIFY") == "true"
+	tlsInsecureSkipVerify := false
 	rootCACertificate := os.Getenv("RADOSGW_ROOT_CA_CERTIFICATE")
 	rootCACertificateFile := os.Getenv("RADOSGW_ROOT_CA_CERTIFICATE_FILE")
 	cephVersionStr := os.Getenv("RADOSGW_CEPH_VERSION")
@@ -351,6 +384,17 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 	}
 	if !config.TLSInsecureSkipVerify.IsNull() {
 		tlsInsecureSkipVerify = config.TLSInsecureSkipVerify.ValueBool()
+	} else if envVal := strings.TrimSpace(os.Getenv("RADOSGW_TLS_INSECURE_SKIP_VERIFY")); envVal != "" {
+		parsed, err := strconv.ParseBool(envVal)
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("tls_insecure_skip_verify"),
+				"Invalid RADOSGW_TLS_INSECURE_SKIP_VERIFY",
+				fmt.Sprintf("Could not parse RADOSGW_TLS_INSECURE_SKIP_VERIFY value %q as a boolean: %s", envVal, err.Error()),
+			)
+			return
+		}
+		tlsInsecureSkipVerify = parsed
 	}
 	if !config.RootCACertificate.IsNull() {
 		rootCACertificate = config.RootCACertificate.ValueString()
@@ -397,6 +441,7 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 		(config.AssumeRoleWithWebIdentity != nil || os.Getenv("RADOSGW_ROLE_ARN") != "")
 
 	// Validate required fields
+	var parsedEndpoint *url.URL
 	if endpoint == "" {
 		resp.Diagnostics.AddAttributeError(
 			path.Root("endpoint"),
@@ -405,6 +450,16 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 				"Set the endpoint value in the configuration or use the RADOSGW_ENDPOINT environment variable. "+
 				"If either is already set, ensure the value is not empty.",
 		)
+	} else {
+		var perr error
+		parsedEndpoint, perr = validateEndpoint(endpoint)
+		if perr != nil {
+			resp.Diagnostics.AddAttributeError(
+				path.Root("endpoint"),
+				"Invalid RadosGW Endpoint",
+				perr.Error(),
+			)
+		}
 	}
 
 	if !webIdentity && accessKey == "" {
@@ -433,8 +488,6 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 
 	ctx = tflog.SetField(ctx, "radosgw_endpoint", endpoint)
 	ctx = tflog.SetField(ctx, "radosgw_access_key", accessKey)
-	ctx = tflog.SetField(ctx, "radosgw_secret_key", secretKey)
-	ctx = tflog.MaskFieldValuesWithFieldKeys(ctx, "radosgw_secret_key")
 
 	tflog.Debug(ctx, "Creating RadosGW clients")
 
@@ -485,15 +538,8 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 		tlsConfig.RootCAs = caCertPool
 	}
 
-	// Create custom HTTP transport with TLS config
-	httpTransport := &http.Transport{
-		TLSClientConfig: tlsConfig,
-	}
-
-	// Create custom HTTP client
-	httpClient := &http.Client{
-		Transport: httpTransport,
-	}
+	// Create custom HTTP client preserving DefaultTransport proxy, timeouts, and HTTP/2.
+	httpClient := newHTTPClient(tlsConfig)
 
 	// Effective credentials: the static ones by default, or temporary
 	// (assumed-role) credentials when an assume_role or
@@ -514,11 +560,11 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 		durationSeconds := 3600
 		if d := config.AssumeRole.Duration.ValueString(); d != "" {
 			parsed, perr := time.ParseDuration(d)
-			if perr != nil {
+			if perr != nil || parsed < time.Second {
 				resp.Diagnostics.AddAttributeError(
 					path.Root("assume_role").AtName("duration"),
 					"Invalid Assume Role Duration",
-					fmt.Sprintf("Could not parse duration %q: %s. Use a Go duration string such as \"1h\" or \"30m\".", d, perr.Error()),
+					fmt.Sprintf("Could not use duration %q: must be a positive Go duration of at least 1s (such as \"1h\" or \"30m\").", d),
 				)
 				return
 			}
@@ -606,15 +652,22 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 				return
 			}
 			token = strings.TrimSpace(string(b))
+			if token == "" {
+				resp.Diagnostics.AddError(
+					"Empty Web Identity Token File",
+					fmt.Sprintf("The web identity token file at %s is empty.", tokenFile),
+				)
+				return
+			}
 		}
 
 		durationSeconds := 3600
 		if durationStr != "" {
 			parsed, perr := time.ParseDuration(durationStr)
-			if perr != nil {
+			if perr != nil || parsed < time.Second {
 				resp.Diagnostics.AddError(
 					"Invalid Assume Role Duration",
-					fmt.Sprintf("Could not parse duration %q: %s. Use a Go duration string such as \"1h\" or \"30m\".", durationStr, perr.Error()),
+					fmt.Sprintf("Could not use duration %q: must be a positive Go duration of at least 1s (such as \"1h\" or \"30m\").", durationStr),
 				)
 				return
 			}
@@ -680,7 +733,7 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 		HTTPClient:  httpClient,
 	}, func(o *s3control.Options) {
 		o.BaseEndpoint = &endpoint
-		o.EndpointResolverV2 = s3controlPlainEndpointResolver{endpoint: endpoint}
+		o.EndpointResolverV2 = s3controlPlainEndpointResolver{endpoint: endpoint, uri: parsedEndpoint}
 		o.APIOptions = append(o.APIOptions, disableS3ControlHostPrefix)
 	})
 

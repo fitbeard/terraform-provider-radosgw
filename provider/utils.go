@@ -52,6 +52,13 @@ func isConcurrentModificationError(err error) bool {
 	if err == nil {
 		return false
 	}
+	// For parsed IAM/STS/SNS errors, only retry explicit ConcurrentModification
+	// or 5xx responses — never treat an unparseable 4xx body (mapped to
+	// Code="UnknownError") as a retryable concurrency error.
+	var iamErr *IAMError
+	if errors.As(err, &iamErr) {
+		return iamErr.Code == "ConcurrentModification" || iamErr.StatusCode >= 500
+	}
 	msg := err.Error()
 	return strings.Contains(msg, "ConcurrentModification") ||
 		strings.Contains(msg, "UnknownError")
@@ -236,6 +243,48 @@ func NewIAMClient(endpoint, accessKey, secretKey, sessionToken string, httpClien
 // emptyPayloadHash is the SHA256 hash of an empty string
 const emptyPayloadHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
+const (
+	// maxResponseBodyBytes bounds how much of an HTTP response body we buffer
+	// in memory (10 MiB is well above any legitimate IAM/STS/SNS XML response).
+	maxResponseBodyBytes = 10 << 20
+	// maxErrorBodyBytes caps raw unparseable error bodies surfaced in
+	// diagnostics (e.g. HTML error pages from a misconfigured proxy).
+	maxErrorBodyBytes = 1024
+)
+
+func readResponseBody(r io.Reader) ([]byte, error) {
+	body, err := io.ReadAll(io.LimitReader(r, maxResponseBodyBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxResponseBodyBytes {
+		return nil, fmt.Errorf("response body exceeded maximum allowed size of %d bytes", maxResponseBodyBytes)
+	}
+	return body, nil
+}
+
+func truncateErrorBody(body []byte) string {
+	s := strings.TrimSpace(string(body))
+	if len(s) > maxErrorBodyBytes {
+		return s[:maxErrorBodyBytes] + "..."
+	}
+	return s
+}
+
+func (c *IAMClient) httpClient() HTTPClient {
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+	return http.DefaultClient
+}
+
+func (c *IAMClient) signer() *v4.Signer {
+	if c.Signer != nil {
+		return c.Signer
+	}
+	return v4.NewSigner()
+}
+
 // DoRequest executes a signed IAM API request and returns the response body.
 // The service parameter should be "iam" for IAM operations or "sts" for STS operations.
 func (c *IAMClient) DoRequest(ctx context.Context, params url.Values, service string) ([]byte, error) {
@@ -266,29 +315,32 @@ func (c *IAMClient) DoRequest(ctx context.Context, params url.Values, service st
 	// Sign the request using AWS SDK v4 signer
 	// Using empty region for RadosGW compatibility
 	// The service is typically "iam" for IAM operations, but RadosGW uses "s3" for signing
-	err = c.Signer.SignHTTP(ctx, credentials, req, emptyPayloadHash, "s3", "", time.Now())
+	err = c.signer().SignHTTP(ctx, credentials, req, emptyPayloadHash, "s3", "", time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("failed to sign request: %w", err)
 	}
 
-	resp, err := c.HTTPClient.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("HTTP request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponseBody(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
 
+	// Do not log raw response bodies: IAM/STS responses can contain plaintext
+	// secret access keys and temporary session tokens.
 	tflog.Debug(ctx, "Received IAM API response", map[string]interface{}{
+		"action":      params.Get("Action"),
 		"status_code": resp.StatusCode,
-		"body":        string(body),
+		"body_bytes":  len(body),
 	})
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, c.parseErrorResponse(resp.StatusCode, body, params.Get("Action"))
+		return nil, parseIAMErrorResponse(resp.StatusCode, body, params.Get("Action"))
 	}
 
 	return body, nil
@@ -349,7 +401,7 @@ var (
 	ErrAccessDenied        = &IAMError{Code: "AccessDenied"}
 )
 
-func (c *IAMClient) parseErrorResponse(statusCode int, body []byte, action string) error {
+func parseIAMErrorResponse(statusCode int, body []byte, action string) error {
 	// Check for specific HTTP status codes first
 	if statusCode == 405 {
 		return &IAMError{
@@ -382,10 +434,10 @@ func (c *IAMClient) parseErrorResponse(statusCode int, body []byte, action strin
 		}
 	}
 
-	// Fallback for unparseable responses
+	// Fallback for unparseable responses (bounded to prevent huge HTML dumps)
 	return &IAMError{
 		Code:       "UnknownError",
-		Message:    string(body),
+		Message:    truncateErrorBody(body),
 		StatusCode: statusCode,
 		Action:     action,
 	}
@@ -418,29 +470,32 @@ func (c *IAMClient) DoPostRequest(ctx context.Context, params url.Values, servic
 	}
 
 	payloadHash := HashPayload([]byte(encodedBody))
-	err = c.Signer.SignHTTP(ctx, credentials, req, payloadHash, "s3", "", time.Now())
+	err = c.signer().SignHTTP(ctx, credentials, req, payloadHash, "s3", "", time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("failed to sign request: %w", err)
 	}
 
-	resp, err := c.HTTPClient.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("HTTP request failed: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponseBody(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
 	}
 
+	// Do not log raw response bodies: STS/IAM POST responses can contain
+	// plaintext temporary secret keys and session tokens.
 	tflog.Debug(ctx, "Received API POST-body response", map[string]interface{}{
+		"action":      params.Get("Action"),
 		"status_code": resp.StatusCode,
-		"body":        string(body),
+		"body_bytes":  len(body),
 	})
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, c.parseErrorResponse(resp.StatusCode, body, params.Get("Action"))
+		return nil, parseIAMErrorResponse(resp.StatusCode, body, params.Get("Action"))
 	}
 
 	return body, nil
