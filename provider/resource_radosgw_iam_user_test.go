@@ -43,6 +43,30 @@ func TestAccRadosgwIAMUser_basic(t *testing.T) {
 	})
 }
 
+func TestAccRadosgwIAMUser_disappears(t *testing.T) {
+	t.Parallel()
+
+	userID := randomName("tf-acc-user")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckRadosgwIAMUserDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccRadosgwIAMUserConfig_basic(userID, "Disappears User"),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwIAMUserExists("radosgw_iam_user.test"),
+					func(_ *terraform.State) error {
+						return testAccAdminClient.RemoveUser(testCtx, admin.User{ID: userID})
+					},
+				),
+				ExpectNonEmptyPlan: true,
+			},
+		},
+	})
+}
+
 func TestAccRadosgwIAMUser_withEmail(t *testing.T) {
 	t.Parallel()
 

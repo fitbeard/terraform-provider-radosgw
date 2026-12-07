@@ -49,6 +49,11 @@ func TestAccRadosgwIAMAccountPoliciesAndGroups(t *testing.T) {
 				ImportStateVerify: true,
 			},
 			{
+				ResourceName:      "radosgw_iam_account_user_policy_attachment.managed",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
 				ResourceName:                         "radosgw_iam_account_group.g",
 				ImportState:                          true,
 				ImportStateVerify:                    true,
@@ -56,7 +61,24 @@ func TestAccRadosgwIAMAccountPoliciesAndGroups(t *testing.T) {
 				ImportStateVerifyIdentifierAttribute: "name",
 			},
 			{
+				ResourceName:                         "radosgw_iam_account_group_membership.m",
+				ImportState:                          true,
+				ImportStateVerify:                    true,
+				ImportStateId:                        group,
+				ImportStateVerifyIdentifierAttribute: "group",
+			},
+			{
+				ResourceName:      "radosgw_iam_account_group_policy.inline",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
 				ResourceName:      "radosgw_iam_account_group_policy_attachment.managed",
+				ImportState:       true,
+				ImportStateVerify: true,
+			},
+			{
+				ResourceName:      "radosgw_iam_role_policy_attachment.managed",
 				ImportState:       true,
 				ImportStateVerify: true,
 			},

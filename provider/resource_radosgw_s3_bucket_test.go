@@ -44,6 +44,33 @@ func TestAccRadosgwS3Bucket_basic(t *testing.T) {
 	})
 }
 
+func TestAccRadosgwS3Bucket_disappears(t *testing.T) {
+	t.Parallel()
+
+	bucketName := randomName("tf-acc-bucket")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckRadosgwS3BucketDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccRadosgwS3BucketConfig_basic(bucketName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketExists("radosgw_s3_bucket.test"),
+					func(_ *terraform.State) error {
+						_, err := testAccS3Client().DeleteBucket(testCtx, &s3.DeleteBucketInput{
+							Bucket: aws.String(bucketName),
+						})
+						return err
+					},
+				),
+				ExpectNonEmptyPlan: true,
+			},
+		},
+	})
+}
+
 func TestAccRadosgwS3Bucket_forceDestroy(t *testing.T) {
 	t.Parallel()
 

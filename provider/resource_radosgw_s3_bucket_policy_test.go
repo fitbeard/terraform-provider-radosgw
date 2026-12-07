@@ -99,6 +99,33 @@ func TestAccRadosgwS3BucketPolicy_semanticEquality(t *testing.T) {
 	})
 }
 
+func TestAccRadosgwS3BucketPolicy_disappears(t *testing.T) {
+	t.Parallel()
+
+	bucketName := randomName("tf-acc-bucket")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckRadosgwS3BucketDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccRadosgwS3BucketPolicyConfig_basic(bucketName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketPolicyExists("radosgw_s3_bucket_policy.test"),
+					func(_ *terraform.State) error {
+						_, err := testAccS3Client().DeleteBucketPolicy(testCtx, &s3.DeleteBucketPolicyInput{
+							Bucket: aws.String(bucketName),
+						})
+						return err
+					},
+				),
+				ExpectNonEmptyPlan: true,
+			},
+		},
+	})
+}
+
 // Helper functions
 
 func testAccCheckRadosgwS3BucketPolicyExists(resourceName string) resource.TestCheckFunc {

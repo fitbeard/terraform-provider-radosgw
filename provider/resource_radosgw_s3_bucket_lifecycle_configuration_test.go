@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 )
 
 func TestAccRadosgwS3BucketLifecycleConfiguration_basic(t *testing.T) {
@@ -33,6 +36,33 @@ func TestAccRadosgwS3BucketLifecycleConfiguration_basic(t *testing.T) {
 				ImportStateVerify:                    true,
 				ImportStateId:                        bucketName,
 				ImportStateVerifyIdentifierAttribute: "bucket",
+			},
+		},
+	})
+}
+
+func TestAccRadosgwS3BucketLifecycleConfiguration_disappears(t *testing.T) {
+	t.Parallel()
+
+	bucketName := randomName("tf-acc-bucket")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckRadosgwS3BucketDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccRadosgwS3BucketLifecycleConfigurationConfig_basic(bucketName),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("radosgw_s3_bucket_lifecycle_configuration.test", "bucket", bucketName),
+					func(_ *terraform.State) error {
+						_, err := testAccS3Client().DeleteBucketLifecycle(testCtx, &s3.DeleteBucketLifecycleInput{
+							Bucket: aws.String(bucketName),
+						})
+						return err
+					},
+				),
+				ExpectNonEmptyPlan: true,
 			},
 		},
 	})
