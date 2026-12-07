@@ -2,7 +2,9 @@ package provider
 
 import (
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"testing"
 
@@ -224,20 +226,37 @@ func testAccCheckRadosgwIAMRoleExists(resourceName string) resource.TestCheckFun
 			return fmt.Errorf("role name not set")
 		}
 
-		// Role existence is verified by the provider during Read
-		// If we got here without error, the role exists
+		params := url.Values{}
+		params.Set("Action", "GetRole")
+		params.Set("RoleName", roleName)
+
+		if _, err := testAccAdminIAMClient().DoRequest(testCtx, params, "iam"); err != nil {
+			return fmt.Errorf("role %s does not exist: %w", roleName, err)
+		}
+
 		return nil
 	}
 }
 
 func testAccCheckRadosgwIAMRoleDestroy(s *terraform.State) error {
+	iam := testAccAdminIAMClient()
 	for _, rs := range s.RootModule().Resources {
 		if rs.Type != "radosgw_iam_role" {
 			continue
 		}
 
-		// Role destruction is verified by the provider
-		// The actual API check would require IAM client access
+		roleName := rs.Primary.Attributes["name"]
+		params := url.Values{}
+		params.Set("Action", "GetRole")
+		params.Set("RoleName", roleName)
+
+		_, err := iam.DoRequest(testCtx, params, "iam")
+		if err == nil {
+			return fmt.Errorf("role %s still exists after destroy", roleName)
+		}
+		if !errors.Is(err, ErrNoSuchEntity) {
+			return fmt.Errorf("unexpected error checking role %s destruction: %w", roleName, err)
+		}
 	}
 
 	return nil

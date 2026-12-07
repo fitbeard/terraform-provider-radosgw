@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"regexp"
 
-	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -68,7 +67,7 @@ func (d *RolesDataSource) Schema(ctx context.Context, req datasource.SchemaReque
 				MarkdownDescription: "A regex pattern to filter role names. Only roles whose name matches the pattern will be returned.",
 				Optional:            true,
 				Validators: []validator.String{
-					stringvalidator.RegexMatches(regexp.MustCompile(`.*`), "must be a valid regex pattern"),
+					validRegexValidator{},
 				},
 			},
 			"path_prefix": schema.StringAttribute{

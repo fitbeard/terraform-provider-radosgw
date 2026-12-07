@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
@@ -81,16 +83,40 @@ func testAccCheckRadosgwIAMRolePolicyExists(resourceName string) resource.TestCh
 			return fmt.Errorf("role or name not set")
 		}
 
+		params := url.Values{}
+		params.Set("Action", "GetRolePolicy")
+		params.Set("RoleName", roleName)
+		params.Set("PolicyName", policyName)
+
+		if _, err := testAccAdminIAMClient().DoRequest(testCtx, params, "iam"); err != nil {
+			return fmt.Errorf("role policy %s:%s does not exist: %w", roleName, policyName, err)
+		}
+
 		return nil
 	}
 }
 
 func testAccCheckRadosgwIAMRolePolicyDestroy(s *terraform.State) error {
+	iam := testAccAdminIAMClient()
 	for _, rs := range s.RootModule().Resources {
 		if rs.Type != "radosgw_iam_role_policy" {
 			continue
 		}
-		// Policy destruction is verified by the provider
+
+		roleName := rs.Primary.Attributes["role"]
+		policyName := rs.Primary.Attributes["name"]
+		params := url.Values{}
+		params.Set("Action", "GetRolePolicy")
+		params.Set("RoleName", roleName)
+		params.Set("PolicyName", policyName)
+
+		_, err := iam.DoRequest(testCtx, params, "iam")
+		if err == nil {
+			return fmt.Errorf("role policy %s:%s still exists after destroy", roleName, policyName)
+		}
+		if !errors.Is(err, ErrNoSuchEntity) {
+			return fmt.Errorf("unexpected error checking role policy %s:%s destruction: %w", roleName, policyName, err)
+		}
 	}
 	return nil
 }

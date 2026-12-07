@@ -34,6 +34,10 @@ func TestAccRadosgwS3BucketDataSource_caplessUser(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				PreConfig: func() {
+					t.Cleanup(func() {
+						_, _ = testAccS3ClientWithCreds(accessKey, secretKey).DeleteBucket(testCtx, &s3.DeleteBucketInput{Bucket: aws.String(bucketName)})
+						_ = testAccAdminClient.RemoveUser(testCtx, admin.User{ID: uid})
+					})
 					if _, err := testAccAdminClient.CreateUser(testCtx, admin.User{ID: uid, DisplayName: uid}); err != nil {
 						t.Fatalf("failed to create capless user %s: %s", uid, err)
 					}

@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -172,16 +174,37 @@ func testAccCheckRadosgwIAMOIDCProviderExists(resourceName string) resource.Test
 			return fmt.Errorf("arn not set")
 		}
 
+		params := url.Values{}
+		params.Set("Action", "GetOpenIDConnectProvider")
+		params.Set("OpenIDConnectProviderArn", arn)
+
+		if _, err := testAccAdminIAMClient().DoRequest(testCtx, params, "iam"); err != nil {
+			return fmt.Errorf("OIDC provider %s does not exist: %w", arn, err)
+		}
+
 		return nil
 	}
 }
 
 func testAccCheckRadosgwIAMOIDCProviderDestroy(s *terraform.State) error {
+	iam := testAccAdminIAMClient()
 	for _, rs := range s.RootModule().Resources {
 		if rs.Type != "radosgw_iam_openid_connect_provider" {
 			continue
 		}
-		// Provider destruction is verified by the provider
+
+		arn := rs.Primary.Attributes["arn"]
+		params := url.Values{}
+		params.Set("Action", "GetOpenIDConnectProvider")
+		params.Set("OpenIDConnectProviderArn", arn)
+
+		_, err := iam.DoRequest(testCtx, params, "iam")
+		if err == nil {
+			return fmt.Errorf("OIDC provider %s still exists after destroy", arn)
+		}
+		if !errors.Is(err, ErrNoSuchEntity) {
+			return fmt.Errorf("unexpected error checking OIDC provider %s destruction: %w", arn, err)
+		}
 	}
 	return nil
 }

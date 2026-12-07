@@ -103,13 +103,14 @@ func assumeRoleWithWebIdentityHasUnknown(m *assumeRoleWithWebIdentityModel) bool
 		m.Duration.IsUnknown()
 }
 
-// RadosgwClient holds the admin and S3 clients plus the effective credentials
-// used to build per-resource IAM/STS clients. When the provider assumes a role,
-// these are the temporary credentials (AccessKey/SecretKey/SessionToken).
+// RadosgwClient holds the shared admin, S3, S3Control, and IAM/STS clients plus
+// the effective credentials. When the provider assumes a role, these are the
+// temporary credentials (AccessKey/SecretKey/SessionToken).
 type RadosgwClient struct {
 	Admin     *admin.API
 	S3        *s3.Client
 	S3Control *s3control.Client
+	IAM       *IAMClient
 
 	Endpoint     string
 	AccessKey    string
@@ -737,10 +738,13 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 		o.APIOptions = append(o.APIOptions, disableS3ControlHostPrefix)
 	})
 
+	iamClient := NewIAMClient(endpoint, effAccessKey, effSecretKey, effSessionToken, httpClient)
+
 	client := &RadosgwClient{
 		Admin:        adminClient,
 		S3:           s3Client,
 		S3Control:    s3ControlClient,
+		IAM:          iamClient,
 		Endpoint:     endpoint,
 		AccessKey:    effAccessKey,
 		SecretKey:    effSecretKey,

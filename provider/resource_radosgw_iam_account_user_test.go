@@ -36,6 +36,9 @@ func newTestAccountRoot() testAccountRoot {
 
 func (ar testAccountRoot) create(t *testing.T) {
 	t.Helper()
+	t.Cleanup(func() {
+		_ = ar.destroy(nil)
+	})
 	if _, err := testAccAdminClient.CreateAccount(testCtx, admin.Account{ID: ar.accountID, Name: randomName("account")}); err != nil {
 		t.Fatalf("failed to create account: %s", err)
 	}

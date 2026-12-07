@@ -42,6 +42,9 @@ func TestAccSTSAssumeRole(t *testing.T) {
 		Steps: []resource.TestStep{
 			{
 				PreConfig: func() {
+					t.Cleanup(func() {
+						_ = testAccDeleteRoleFixture(testAccAdminIAMClient(), roleName)
+					})
 					if err := testAccCreateRoleFixture(testAccAdminIAMClient(), roleName, trust); err != nil {
 						t.Fatalf("failed to create assume-role fixture: %s", err)
 					}
@@ -82,6 +85,9 @@ func TestAccSTSAssumeRoleAccountARN(t *testing.T) {
 			{
 				PreConfig: func() {
 					ar.create(t)
+					t.Cleanup(func() {
+						_ = testAccDeleteRoleFixture(testAccIAMClientWithCreds(ar.accessKey, ar.secretKey), roleName)
+					})
 					if err := testAccCreateRoleFixture(testAccIAMClientWithCreds(ar.accessKey, ar.secretKey), roleName, trust); err != nil {
 						t.Fatalf("failed to create account role fixture: %s", err)
 					}

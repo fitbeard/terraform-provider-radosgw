@@ -7,6 +7,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -45,6 +46,9 @@ func (d *IAMAccountUsersDataSource) Schema(ctx context.Context, req datasource.S
 			"name_regex": schema.StringAttribute{
 				MarkdownDescription: "Only return users whose name matches this regular expression (applied client-side).",
 				Optional:            true,
+				Validators: []validator.String{
+					validRegexValidator{},
+				},
 			},
 			"names": schema.SetAttribute{
 				MarkdownDescription: "Set of matching user names.",
