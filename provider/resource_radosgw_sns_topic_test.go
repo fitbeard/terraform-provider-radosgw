@@ -207,7 +207,7 @@ func testAccCheckRadosgwSNSTopicExists(resourceName string) resource.TestCheckFu
 				return nil
 			}
 			if time.Now().After(deadline) {
-				return fmt.Errorf("error verifying SNS topic %s exists: %s", arn, lastErr)
+				return fmt.Errorf("error verifying SNS topic %s exists: %w", arn, lastErr)
 			}
 			time.Sleep(time.Second)
 		}
@@ -254,7 +254,7 @@ func testAccCheckRadosgwSNSTopicDestroy(s *terraform.State) error {
 				if err == nil {
 					return fmt.Errorf("SNS topic %s still exists after destroy", arn)
 				}
-				return fmt.Errorf("unexpected error checking topic %s after destroy: %s", arn, err)
+				return fmt.Errorf("unexpected error checking topic %s after destroy: %w", arn, err)
 			}
 			time.Sleep(time.Second)
 		}

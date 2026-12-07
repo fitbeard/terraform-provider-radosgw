@@ -206,7 +206,7 @@ func testAccCheckRadosgwIAMUserExists(resourceName string) resource.TestCheckFun
 
 		_, err := testAccAdminClient.GetUser(testCtx, admin.User{ID: userID})
 		if err != nil {
-			return fmt.Errorf("error fetching user %s: %s", userID, err)
+			return fmt.Errorf("error fetching user %s: %w", userID, err)
 		}
 
 		return nil
@@ -229,7 +229,7 @@ func testAccCheckRadosgwIAMUserExistsWithTenant(resourceName, tenant string) res
 		fullUserID := buildFullUserID(userID, tenant)
 		_, err := testAccAdminClient.GetUser(testCtx, admin.User{ID: fullUserID})
 		if err != nil {
-			return fmt.Errorf("error fetching user %s: %s", fullUserID, err)
+			return fmt.Errorf("error fetching user %s: %w", fullUserID, err)
 		}
 
 		return nil

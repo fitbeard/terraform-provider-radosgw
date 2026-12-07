@@ -126,13 +126,13 @@ func testAccCheckRadosgwSNSTopicPolicyExists(resourceName string) resource.TestC
 
 		body, err := iamClient.DoPostRequest(testCtx, params, "sns")
 		if err != nil {
-			return fmt.Errorf("error verifying SNS topic policy %s exists: %s", arn, err)
+			return fmt.Errorf("error verifying SNS topic policy %s exists: %w", arn, err)
 		}
 
 		// Parse and check that Policy is non-empty
 		attrs, err := parseSNSTopicAttributesMap(body)
 		if err != nil {
-			return fmt.Errorf("error parsing topic attributes for %s: %s", arn, err)
+			return fmt.Errorf("error parsing topic attributes for %s: %w", arn, err)
 		}
 
 		policy := attrs["Policy"]
@@ -177,13 +177,13 @@ func testAccCheckRadosgwSNSTopicPolicyDestroy(s *terraform.State) error {
 			if isSNSTopicNotFound(err) {
 				continue
 			}
-			return fmt.Errorf("unexpected error checking topic %s after destroy: %s", arn, err)
+			return fmt.Errorf("unexpected error checking topic %s after destroy: %w", arn, err)
 		}
 
 		// Topic exists — check that policy is empty
 		attrs, err := parseSNSTopicAttributesMap(body)
 		if err != nil {
-			return fmt.Errorf("error parsing topic attributes for %s: %s", arn, err)
+			return fmt.Errorf("error parsing topic attributes for %s: %w", arn, err)
 		}
 
 		policy := attrs["Policy"]

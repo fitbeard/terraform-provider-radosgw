@@ -514,7 +514,7 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 
 		// Load from certificate file
 		if rootCACertificateFile != "" {
-			caCert, err := os.ReadFile(rootCACertificateFile)
+			caCert, err := os.ReadFile(rootCACertificateFile) //nolint:gosec // G304: user-configured CA certificate path
 			if err != nil {
 				resp.Diagnostics.AddError(
 					"Unable to Read Root CA Certificate File",
@@ -643,7 +643,7 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 			return
 		}
 		if tokenFile != "" {
-			b, rerr := os.ReadFile(tokenFile)
+			b, rerr := os.ReadFile(tokenFile) //nolint:gosec // G304: user-configured web identity token file
 			if rerr != nil {
 				resp.Diagnostics.AddError(
 					"Unable to Read Web Identity Token File",

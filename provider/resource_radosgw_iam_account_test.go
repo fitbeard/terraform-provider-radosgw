@@ -363,7 +363,7 @@ func testAccCheckRadosgwIAMAccountExists(resourceName string) resource.TestCheck
 
 		_, err := testAccAdminClient.GetAccount(testCtx, accountID)
 		if err != nil {
-			return fmt.Errorf("error fetching account %s: %s", accountID, err)
+			return fmt.Errorf("error fetching account %s: %w", accountID, err)
 		}
 
 		return nil
@@ -383,7 +383,7 @@ func testAccCheckRadosgwIAMAccountDestroy(s *terraform.State) error {
 			return fmt.Errorf("account %s still exists", accountID)
 		}
 		if !isAccountNotFoundError(err) {
-			return fmt.Errorf("unexpected error checking account %s destruction: %s", accountID, err)
+			return fmt.Errorf("unexpected error checking account %s destruction: %w", accountID, err)
 		}
 	}
 

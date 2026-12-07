@@ -108,7 +108,7 @@ func testAccCheckRadosgwIAMSubuserExists(resourceName string) resource.TestCheck
 
 		user, err := testAccAdminClient.GetUser(testCtx, admin.User{ID: userID})
 		if err != nil {
-			return fmt.Errorf("error fetching user %s: %s", userID, err)
+			return fmt.Errorf("error fetching user %s: %w", userID, err)
 		}
 
 		fullSubuserID := userID + ":" + subuser

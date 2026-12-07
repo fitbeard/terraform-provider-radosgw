@@ -162,12 +162,12 @@ func testAccCheckRadosgwIAMQuotaExists(resourceName string) resource.TestCheckFu
 
 		resolvedUserID, err := resolveUserID(testCtx, &RadosgwClient{Admin: testAccAdminClient}, userID)
 		if err != nil {
-			return fmt.Errorf("error resolving user %s: %s", userID, err)
+			return fmt.Errorf("error resolving user %s: %w", userID, err)
 		}
 
 		user, err := testAccAdminClient.GetUser(testCtx, admin.User{ID: resolvedUserID})
 		if err != nil {
-			return fmt.Errorf("error fetching user %s: %s", resolvedUserID, err)
+			return fmt.Errorf("error fetching user %s: %w", resolvedUserID, err)
 		}
 
 		if user.UserQuota.MaxSize == nil {

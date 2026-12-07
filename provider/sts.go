@@ -66,7 +66,7 @@ func assumeRole(ctx context.Context, client *IAMClient, p assumeRoleParams) (sts
 			} `xml:"AssumedRoleUser"`
 		} `xml:"AssumeRoleResult"`
 	}
-	if err := xml.Unmarshal(body, &resp); err != nil {
+	if err := xml.Unmarshal(body, &resp); err != nil { //nolint:gosec // G709: response body size is bounded by readResponseBody
 		return stsCredentials{}, fmt.Errorf("could not parse AssumeRole response: %w", err)
 	}
 
@@ -110,7 +110,7 @@ func getCallerIdentity(ctx context.Context, client *IAMClient) (callerIdentity, 
 			UserID  string `xml:"UserId"`
 		} `xml:"GetCallerIdentityResult"`
 	}
-	if err := xml.Unmarshal(body, &resp); err != nil {
+	if err := xml.Unmarshal(body, &resp); err != nil { //nolint:gosec // G709: response body size is bounded by readResponseBody
 		return callerIdentity{}, fmt.Errorf("could not parse GetCallerIdentity response: %w (body: %s)", err, string(body))
 	}
 

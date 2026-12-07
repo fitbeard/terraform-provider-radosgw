@@ -265,7 +265,7 @@ func (d *BucketDataSource) populateModelFromBucketInfo(ctx context.Context, data
 
 	// Handle num_shards
 	if info.NumShards != nil {
-		data.NumShards = types.Int64Value(int64(*info.NumShards))
+		data.NumShards = types.Int64Value(safeUint64ToInt64(*info.NumShards))
 	} else {
 		data.NumShards = types.Int64Null()
 	}

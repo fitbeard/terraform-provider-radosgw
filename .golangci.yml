@@ -1,0 +1,35 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - thelper
+    - tparallel
+    - unconvert
+  settings:
+    gocritic:
+      disabled-checks:
+        - ifElseChain
+    gosec:
+      excludes:
+        - G104 # Duplicates errcheck
+        - G704 # Provider HTTP clients intentionally target user-configured endpoints
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - bodyclose
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: true
