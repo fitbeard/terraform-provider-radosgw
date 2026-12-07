@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -319,12 +320,8 @@ func (r *BucketResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	bucketName := data.Bucket.ValueString()
 	tenant := data.Tenant.ValueString()
-
-	// Build full bucket name with tenant if specified
-	fullBucketName := bucketName
-	if tenant != "" {
-		fullBucketName = tenant + ":" + bucketName
-	}
+	fullBucketName := s3BucketName(tenant, bucketName)
+	adminBucketName := tenantScopedBucket(tenant, bucketName)
 
 	tflog.Debug(ctx, "Creating bucket", map[string]any{
 		"bucket": fullBucketName,
@@ -365,11 +362,11 @@ func (r *BucketResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	// Set bucket quota if specified
 	if !data.BucketQuota.IsNull() && !data.BucketQuota.IsUnknown() {
-		err = r.setBucketQuota(ctx, bucketName, data.BucketQuota)
+		err = r.setBucketQuota(ctx, adminBucketName, data.BucketQuota)
 		if err != nil {
 			resp.Diagnostics.AddError(
 				"Error Setting Bucket Quota",
-				fmt.Sprintf("Could not set quota on bucket %s: %s", bucketName, err.Error()),
+				fmt.Sprintf("Could not set quota on bucket %s: %s", adminBucketName, err.Error()),
 			)
 			return
 		}
@@ -387,7 +384,7 @@ func (r *BucketResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 
 	// Read bucket info from Admin API to populate computed fields.
-	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: bucketName})
+	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: adminBucketName})
 	if err != nil {
 		// The Admin API is unavailable (e.g. a Keystone-federated user without
 		// caps) or the bucket lives in a tenant namespace the plain name can't
@@ -430,21 +427,19 @@ func (r *BucketResource) Read(ctx context.Context, req resource.ReadRequest, res
 
 	bucketName := data.Bucket.ValueString()
 	tenant := data.Tenant.ValueString()
-	fullBucketName := bucketName
-	if tenant != "" {
-		fullBucketName = tenant + ":" + bucketName
-	}
+	fullBucketName := s3BucketName(tenant, bucketName)
+	adminBucketName := tenantScopedBucket(tenant, bucketName)
 
 	// Preserve user-configured values that aren't returned by the Admin API.
 	forceDestroy := data.ForceDestroy
 
 	tflog.Debug(ctx, "Reading bucket", map[string]any{
-		"bucket": bucketName,
+		"bucket": adminBucketName,
 	})
 
 	// Prefer the Admin API (richest metadata). Backward compatible: users with
 	// the buckets cap get the full attribute set exactly as before.
-	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: bucketName})
+	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: adminBucketName})
 	if err == nil {
 		r.populateModelFromBucketInfo(ctx, &data, &bucketInfo)
 		data.ForceDestroy = forceDestroy
@@ -498,14 +493,11 @@ func (r *BucketResource) Update(ctx context.Context, req resource.UpdateRequest,
 
 	bucketName := data.Bucket.ValueString()
 	tenant := data.Tenant.ValueString()
-
-	fullBucketName := bucketName
-	if tenant != "" {
-		fullBucketName = tenant + ":" + bucketName
-	}
+	fullBucketName := s3BucketName(tenant, bucketName)
+	adminBucketName := tenantScopedBucket(tenant, bucketName)
 
 	tflog.Debug(ctx, "Updating bucket", map[string]any{
-		"bucket": bucketName,
+		"bucket": adminBucketName,
 	})
 
 	// Handle versioning change
@@ -525,11 +517,11 @@ func (r *BucketResource) Update(ctx context.Context, req resource.UpdateRequest,
 
 	// Handle quota change
 	if !data.BucketQuota.Equal(state.BucketQuota) && !data.BucketQuota.IsNull() {
-		err := r.setBucketQuota(ctx, bucketName, data.BucketQuota)
+		err := r.setBucketQuota(ctx, adminBucketName, data.BucketQuota)
 		if err != nil {
 			resp.Diagnostics.AddError(
 				"Error Setting Bucket Quota",
-				fmt.Sprintf("Could not set quota on bucket %s: %s", bucketName, err.Error()),
+				fmt.Sprintf("Could not set quota on bucket %s: %s", adminBucketName, err.Error()),
 			)
 			return
 		}
@@ -548,7 +540,7 @@ func (r *BucketResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 
 	// Re-read bucket info to get fresh computed values.
-	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: bucketName})
+	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: adminBucketName})
 	if err != nil {
 		tflog.Warn(ctx, "Admin API unavailable during update; keeping admin-only fields and refreshing via S3", map[string]any{
 			"bucket": bucketName,
@@ -589,14 +581,12 @@ func (r *BucketResource) Delete(ctx context.Context, req resource.DeleteRequest,
 
 	bucketName := data.Bucket.ValueString()
 	tenant := data.Tenant.ValueString()
-	fullBucketName := bucketName
-	if tenant != "" {
-		fullBucketName = tenant + ":" + bucketName
-	}
+	fullBucketName := s3BucketName(tenant, bucketName)
+	adminBucketName := tenantScopedBucket(tenant, bucketName)
 	forceDestroy := data.ForceDestroy.ValueBool()
 
 	tflog.Debug(ctx, "Deleting bucket", map[string]any{
-		"bucket":        bucketName,
+		"bucket":        adminBucketName,
 		"force_destroy": forceDestroy,
 	})
 
@@ -604,25 +594,25 @@ func (r *BucketResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		// Prefer the Admin API (purge-objects) — backward compatible for users
 		// with the buckets cap.
 		purge := true
-		err := retryOnConcurrentModification(ctx, fmt.Sprintf("RemoveBucket %s", bucketName), func() error {
+		err := retryOnConcurrentModification(ctx, fmt.Sprintf("RemoveBucket %s", adminBucketName), func() error {
 			return r.client.Admin.RemoveBucket(ctx, admin.Bucket{
-				Bucket:      bucketName,
+				Bucket:      adminBucketName,
 				PurgeObject: &purge,
 			})
 		})
 		if err == nil {
 			// deleted via admin
 		} else if isBucketNotFoundError(err) {
-			tflog.Debug(ctx, "Bucket already deleted", map[string]any{"bucket": bucketName})
+			tflog.Debug(ctx, "Bucket already deleted", map[string]any{"bucket": adminBucketName})
 			return
 		} else {
 			// Admin API unavailable (e.g. a Keystone-federated user without caps).
 			// Fall back to emptying and deleting the bucket over S3.
 			tflog.Warn(ctx, "Admin RemoveBucket failed; falling back to S3 force-destroy", map[string]any{
-				"bucket": bucketName,
+				"bucket": adminBucketName,
 				"error":  err.Error(),
 			})
-			if s3Err := r.emptyAndDeleteBucketViaS3(ctx, fullBucketName); s3Err != nil {
+			if s3Err := emptyAndDeleteBucketViaS3(ctx, r.client.S3, fullBucketName); s3Err != nil {
 				if isS3BucketNotFound(s3Err) {
 					return
 				}
@@ -669,15 +659,18 @@ func (r *BucketResource) Delete(ctx context.Context, req resource.DeleteRequest,
 }
 
 func (r *BucketResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	bucketName := req.ID
+	tenant, bucketName := parseBucketImportID(req.ID)
+	adminBucketName := tenantScopedBucket(tenant, bucketName)
+	fullBucketName := s3BucketName(tenant, bucketName)
 
 	tflog.Debug(ctx, "Importing bucket", map[string]any{
-		"bucket": bucketName,
+		"bucket": adminBucketName,
+		"tenant": tenant,
 	})
 
 	// Prefer the Admin API (richest metadata). Backward compatible: users with
 	// the buckets cap get the exact same import behaviour as before.
-	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: bucketName})
+	bucketInfo, err := r.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: adminBucketName})
 	if err == nil {
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("bucket"), bucketName)...)
 		resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("force_destroy"), false)...)
@@ -688,7 +681,7 @@ func (r *BucketResource) ImportState(ctx context.Context, req resource.ImportSta
 	if isBucketNotFoundError(err) {
 		resp.Diagnostics.AddError(
 			"Bucket Not Found",
-			fmt.Sprintf("Bucket %s does not exist.", bucketName),
+			fmt.Sprintf("Bucket %s does not exist.", adminBucketName),
 		)
 		return
 	}
@@ -698,22 +691,22 @@ func (r *BucketResource) ImportState(ctx context.Context, req resource.ImportSta
 	// their namespace — mirroring the Create/Read capless path. The subsequent
 	// Read refreshes the S3-derivable fields (owner/creation_time/versioning/tags).
 	tflog.Warn(ctx, "Admin API unavailable during import; falling back to S3-only metadata", map[string]any{
-		"bucket": bucketName,
+		"bucket": fullBucketName,
 		"error":  err.Error(),
 	})
 
-	exists, headErr := bucketExistsViaS3(ctx, r.client.S3, bucketName)
+	exists, headErr := bucketExistsViaS3(ctx, r.client.S3, fullBucketName)
 	if headErr != nil {
 		resp.Diagnostics.AddError(
 			"Error Importing Bucket",
-			fmt.Sprintf("Could not import bucket %s (admin API: %s; S3 API: %s)", bucketName, err.Error(), headErr.Error()),
+			fmt.Sprintf("Could not import bucket %s (admin API: %s; S3 API: %s)", fullBucketName, err.Error(), headErr.Error()),
 		)
 		return
 	}
 	if !exists {
 		resp.Diagnostics.AddError(
 			"Bucket Not Found",
-			fmt.Sprintf("Bucket %s does not exist.", bucketName),
+			fmt.Sprintf("Bucket %s does not exist.", fullBucketName),
 		)
 		return
 	}
@@ -722,18 +715,18 @@ func (r *BucketResource) ImportState(ctx context.Context, req resource.ImportSta
 		"Bucket imported without admin capabilities",
 		fmt.Sprintf("Bucket %q was imported over the S3 API. Admin-only attributes (num_shards, placement_rule, "+
 			"bucket_quota, etc.) are null and can't be managed with these credentials; re-import with admin "+
-			"credentials if you need them.", bucketName),
+			"credentials if you need them.", fullBucketName),
 	)
 
 	// Seed the capless steady-state so the follow-up Read produces a stable plan:
 	// object_lock_enabled is read over S3 (it is create-time-only and forces
 	// replacement, so an inaccurate value is unsafe); admin-only attributes are
-	// null without caps; tenant defaults to "" (the caller's own namespace).
+	// null without caps; tenant preserves any prefix given in the import ID.
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("bucket"), bucketName)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), bucketName)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("force_destroy"), false)...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("tenant"), "")...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("object_lock_enabled"), bucketObjectLockEnabledViaS3(ctx, r.client.S3, bucketName))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("tenant"), tenant)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("object_lock_enabled"), bucketObjectLockEnabledViaS3(ctx, r.client.S3, fullBucketName))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("marker"), types.StringNull())...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("num_shards"), types.Int64Null())...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("index_type"), types.StringNull())...)
@@ -1034,13 +1027,39 @@ func isS3BucketNotFound(err error) bool {
 	return false
 }
 
+// s3BucketName formats a bucket name for S3 API calls ("tenant:bucket" when
+// tenant is non-empty, otherwise plain "bucket").
+func s3BucketName(tenant, bucket string) string {
+	if tenant == "" || strings.Contains(bucket, ":") {
+		return bucket
+	}
+	return tenant + ":" + bucket
+}
+
+// parseBucketImportID parses a radosgw_s3_bucket import ID, accepting either a
+// bare bucket name ("mybucket") or a tenant-scoped identifier ("tenant/mybucket"
+// or "tenant:mybucket").
+func parseBucketImportID(id string) (tenant, bucket string) {
+	if t, b, ok := strings.Cut(id, "/"); ok && t != "" && b != "" {
+		return t, b
+	}
+	if t, b, ok := strings.Cut(id, ":"); ok && t != "" && b != "" {
+		return t, b
+	}
+	return "", id
+}
+
+// maxS3DeleteObjectsBatch is the S3 API maximum number of object identifiers
+// permitted in a single DeleteObjects request.
+const maxS3DeleteObjectsBatch = 1000
+
 // emptyAndDeleteBucketViaS3 removes all objects (including versions and delete
 // markers) and then the bucket, using only the S3 API. This is the force_destroy
 // path for users without admin caps (the Admin RemoveBucket purge is unavailable).
-func (r *BucketResource) emptyAndDeleteBucketViaS3(ctx context.Context, bucket string) error {
+func emptyAndDeleteBucketViaS3(ctx context.Context, s3c *s3.Client, bucket string) error {
 	// ListObjectVersions returns current objects for unversioned buckets too, so
 	// this single pass covers both versioned and unversioned buckets.
-	pager := s3.NewListObjectVersionsPaginator(r.client.S3, &s3.ListObjectVersionsInput{Bucket: &bucket})
+	pager := s3.NewListObjectVersionsPaginator(s3c, &s3.ListObjectVersionsInput{Bucket: &bucket})
 	for pager.HasMorePages() {
 		page, err := pager.NextPage(ctx)
 		if err != nil {
@@ -1053,16 +1072,35 @@ func (r *BucketResource) emptyAndDeleteBucketViaS3(ctx context.Context, bucket s
 		for _, m := range page.DeleteMarkers {
 			ids = append(ids, s3types.ObjectIdentifier{Key: m.Key, VersionId: m.VersionId})
 		}
-		if len(ids) > 0 {
-			if _, err := r.client.S3.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+		// A single ListObjectVersions page can contain up to 1000 versions plus
+		// 1000 delete markers; chunk into <=1000-entry batches per the S3 spec.
+		for start := 0; start < len(ids); start += maxS3DeleteObjectsBatch {
+			end := start + maxS3DeleteObjectsBatch
+			if end > len(ids) {
+				end = len(ids)
+			}
+			out, err := s3c.DeleteObjects(ctx, &s3.DeleteObjectsInput{
 				Bucket: &bucket,
-				Delete: &s3types.Delete{Objects: ids},
-			}); err != nil {
+				Delete: &s3types.Delete{Objects: ids[start:end]},
+			})
+			if err != nil {
 				return err
+			}
+			if len(out.Errors) > 0 {
+				first := out.Errors[0]
+				return fmt.Errorf(
+					"failed to delete %d object(s) in bucket %s (first error: key=%q version_id=%q code=%s message=%s)",
+					len(out.Errors),
+					bucket,
+					aws.ToString(first.Key),
+					aws.ToString(first.VersionId),
+					aws.ToString(first.Code),
+					aws.ToString(first.Message),
+				)
 			}
 		}
 	}
-	_, err := r.client.S3.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: &bucket})
+	_, err := s3c.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: &bucket})
 	return err
 }
 
