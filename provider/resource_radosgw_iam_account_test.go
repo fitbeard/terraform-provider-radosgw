@@ -45,6 +45,31 @@ func TestAccRadosgwIAMAccount_basic(t *testing.T) {
 	})
 }
 
+func TestAccRadosgwIAMAccount_disappears(t *testing.T) {
+	t.Parallel()
+
+	accountID := "RGW" + randomAccountID()
+	accountName := randomName("account")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckRadosgwIAMAccountDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccRadosgwIAMAccountConfig_basic(accountID, accountName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwIAMAccountExists("radosgw_iam_account.test"),
+					func(_ *terraform.State) error {
+						return testAccAdminClient.DeleteAccount(testCtx, accountID)
+					},
+				),
+				ExpectNonEmptyPlan: true,
+			},
+		},
+	})
+}
+
 func TestAccRadosgwIAMAccount_withEmail(t *testing.T) {
 	t.Parallel()
 

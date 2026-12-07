@@ -212,6 +212,34 @@ func TestAccRadosgwIAMRole_tags(t *testing.T) {
 	})
 }
 
+func TestAccRadosgwIAMRole_disappears(t *testing.T) {
+	t.Parallel()
+
+	roleName := randomName("tf-acc-role")
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckRadosgwIAMRoleDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccRadosgwIAMRoleConfig_basic(roleName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwIAMRoleExists("radosgw_iam_role.test"),
+					func(_ *terraform.State) error {
+						params := url.Values{}
+						params.Set("Action", "DeleteRole")
+						params.Set("RoleName", roleName)
+						_, err := testAccAdminIAMClient().DoRequest(testCtx, params, "iam")
+						return err
+					},
+				),
+				ExpectNonEmptyPlan: true,
+			},
+		},
+	})
+}
+
 // Helper functions
 
 func testAccCheckRadosgwIAMRoleExists(resourceName string) resource.TestCheckFunc {
