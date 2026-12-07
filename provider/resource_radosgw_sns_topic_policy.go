@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"net/url"
@@ -32,9 +31,9 @@ type SNSTopicPolicyResource struct {
 
 // SNSTopicPolicyResourceModel describes the resource data model.
 type SNSTopicPolicyResourceModel struct {
-	ARN    types.String `tfsdk:"arn"`
-	Policy types.String `tfsdk:"policy"`
-	Owner  types.String `tfsdk:"owner"`
+	ARN    types.String        `tfsdk:"arn"`
+	Policy PolicyDocumentValue `tfsdk:"policy"`
+	Owner  types.String        `tfsdk:"owner"`
 }
 
 func (r *SNSTopicPolicyResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -62,6 +61,7 @@ func (r *SNSTopicPolicyResource) Schema(ctx context.Context, req resource.Schema
 				},
 			},
 			"policy": schema.StringAttribute{
+				CustomType: PolicyDocumentType{},
 				MarkdownDescription: "The fully-formed JSON policy document. " +
 					"Use `jsonencode()` or the `radosgw_iam_policy_document` data source to generate this.\n\n" +
 					"Supported actions:\n" +
@@ -127,8 +127,6 @@ func (r *SNSTopicPolicyResource) Create(ctx context.Context, req resource.Create
 		return
 	}
 
-	plan.Policy = types.StringValue(normalizedPolicy)
-
 	// Read back topic attributes to get the owner
 	owner, err := r.readTopicOwner(ctx, plan.ARN.ValueString())
 	if err != nil {
@@ -188,23 +186,15 @@ func (r *SNSTopicPolicyResource) Read(ctx context.Context, req resource.ReadRequ
 		return
 	}
 
-	// Compare the API policy with the current state policy.
-	// If they are semantically equivalent, keep the state value unchanged.
-	if !state.Policy.IsNull() && !state.Policy.IsUnknown() {
-		equivalent, err := arePoliciesEquivalent(state.Policy.ValueString(), policy)
-		if err == nil && equivalent {
-			// Policies are equivalent — keep state as-is (no drift)
-			resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
-			return
-		}
-	}
-
-	// Policies differ or this is an import — normalize and set
+	// Normalize the API policy. Semantic equality on PolicyDocumentType ensures
+	// Terraform preserves the prior state value during refresh when the API
+	// returns semantically equivalent JSON (e.g. collapsed single-element arrays),
+	// while imports receive canonical JSON.
 	normalizedPolicy, err := normalizeIAMPolicyJSON(policy)
 	if err == nil {
-		state.Policy = types.StringValue(normalizedPolicy)
+		state.Policy = NewPolicyDocumentValue(normalizedPolicy)
 	} else {
-		state.Policy = types.StringValue(policy)
+		state.Policy = NewPolicyDocumentValue(policy)
 	}
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -218,7 +208,7 @@ func (r *SNSTopicPolicyResource) Update(ctx context.Context, req resource.Update
 		return
 	}
 
-	// Normalize the policy JSON
+	// Normalize the policy JSON for the API request
 	normalizedPolicy, err := normalizeIAMPolicyJSON(plan.Policy.ValueString())
 	if err != nil {
 		resp.Diagnostics.AddError(
@@ -235,8 +225,6 @@ func (r *SNSTopicPolicyResource) Update(ctx context.Context, req resource.Update
 		)
 		return
 	}
-
-	plan.Policy = types.StringValue(normalizedPolicy)
 
 	tflog.Debug(ctx, "Updated SNS topic policy", map[string]any{
 		"arn": plan.ARN.ValueString(),
@@ -327,106 +315,4 @@ func (r *SNSTopicPolicyResource) readTopicOwner(ctx context.Context, arn string)
 		return "", err
 	}
 	return attrs["User"], nil
-}
-
-// normalizeIAMPolicyJSON parses an IAM-style policy JSON document and
-// re-encodes it in a canonical form so that semantically equivalent
-// policies produce identical strings.
-//
-// RadosGW collapses single-element arrays in Principal, Action, and
-// Resource to scalar strings when storing the policy, but the
-// radosgw_iam_policy_document data source keeps Action and Resource
-// as arrays (only Principal is collapsed for single identifiers).
-//
-// To handle both directions consistently, this function normalizes
-// the policy to a canonical form where:
-//   - Action, NotAction, Resource, NotResource: always arrays
-//   - Principal/NotPrincipal identifiers: scalar for single value,
-//     array for multiple (matching radosgw_iam_policy_document output)
-func normalizeIAMPolicyJSON(policyJSON string) (string, error) {
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(policyJSON), &doc); err != nil {
-		return "", err
-	}
-
-	// Normalize Statement (may be a single object or an array)
-	if stmts, ok := doc["Statement"]; ok {
-		switch v := stmts.(type) {
-		case []any:
-			for _, s := range v {
-				if stmt, ok := s.(map[string]any); ok {
-					normalizePolicyStatement(stmt)
-				}
-			}
-		case map[string]any:
-			normalizePolicyStatement(v)
-			doc["Statement"] = []any{v}
-		}
-	}
-
-	normalized, err := json.Marshal(doc)
-	if err != nil {
-		return "", err
-	}
-	return string(normalized), nil
-}
-
-// normalizePolicyStatement normalizes a single IAM policy statement.
-// Action/Resource fields are always expanded to arrays (matching
-// radosgw_iam_policy_document output). Principal identifiers are
-// collapsed to scalars when single-valued (also matching the data source).
-func normalizePolicyStatement(stmt map[string]any) {
-	// Action and Resource: always arrays (data source always outputs arrays)
-	for _, key := range []string{"Action", "NotAction", "Resource", "NotResource"} {
-		if v, ok := stmt[key]; ok {
-			stmt[key] = ensureSlice(v)
-		}
-	}
-
-	// Principal and NotPrincipal: collapse single-element to scalar
-	// (data source does this in buildPrincipals)
-	for _, key := range []string{"Principal", "NotPrincipal"} {
-		if v, ok := stmt[key]; ok {
-			if p, ok := v.(map[string]any); ok {
-				for pk, pv := range p {
-					p[pk] = collapseSingleElementSlice(pv)
-				}
-			}
-			// "*" or other scalar left as-is
-		}
-	}
-}
-
-// ensureSlice converts a scalar value to a single-element []any slice.
-// If the value is already a slice, it is returned as-is.
-func ensureSlice(v any) any {
-	if _, ok := v.([]any); ok {
-		return v
-	}
-	return []any{v}
-}
-
-// collapseSingleElementSlice converts a single-element []any slice to
-// its contained value. Multi-element slices and non-slices are returned as-is.
-func collapseSingleElementSlice(v any) any {
-	if arr, ok := v.([]any); ok && len(arr) == 1 {
-		return arr[0]
-	}
-	return v
-}
-
-// arePoliciesEquivalent compares two IAM policy JSON strings for semantic
-// equivalence. It normalizes both to the same canonical form before comparison,
-// handling differences like single-element arrays vs scalars in Action,
-// Resource, and Principal.
-func arePoliciesEquivalent(policy1, policy2 string) (bool, error) {
-	normalized1, err := normalizeIAMPolicyJSON(policy1)
-	if err != nil {
-		return false, err
-	}
-	normalized2, err := normalizeIAMPolicyJSON(policy2)
-	if err != nil {
-		return false, err
-	}
-	return normalized1 == normalized2, nil
 }

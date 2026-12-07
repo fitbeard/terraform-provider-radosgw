@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -33,9 +32,9 @@ type BucketPolicyResource struct {
 
 // BucketPolicyResourceModel describes the resource data model.
 type BucketPolicyResourceModel struct {
-	Bucket types.String `tfsdk:"bucket"`
-	Policy types.String `tfsdk:"policy"`
-	ID     types.String `tfsdk:"id"`
+	Bucket types.String        `tfsdk:"bucket"`
+	Policy PolicyDocumentValue `tfsdk:"policy"`
+	ID     types.String        `tfsdk:"id"`
 }
 
 func (r *BucketPolicyResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -63,6 +62,7 @@ but are attached directly to buckets rather than users or roles.
 				},
 			},
 			"policy": schema.StringAttribute{
+				CustomType:          PolicyDocumentType{},
 				MarkdownDescription: "The policy document in JSON format. Use `jsonencode()` or the `radosgw_iam_policy_document` data source to generate this.",
 				Required:            true,
 			},
@@ -105,8 +105,8 @@ func (r *BucketPolicyResource) Create(ctx context.Context, req resource.CreateRe
 	bucket := plan.Bucket.ValueString()
 	policy := plan.Policy.ValueString()
 
-	// Normalize the policy JSON
-	normalizedPolicy, err := normalizeJSONString(policy)
+	// Normalize the policy JSON for the API request
+	normalizedPolicy, err := normalizeJSONPolicy(policy)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Invalid Policy JSON",
@@ -129,7 +129,6 @@ func (r *BucketPolicyResource) Create(ctx context.Context, req resource.CreateRe
 	}
 
 	plan.ID = types.StringValue(bucket)
-	plan.Policy = types.StringValue(normalizedPolicy)
 
 	tflog.Trace(ctx, "Created bucket policy", map[string]any{
 		"bucket": bucket,
@@ -187,13 +186,13 @@ func (r *BucketPolicyResource) Read(ctx context.Context, req resource.ReadReques
 	}
 
 	// Normalize the policy for comparison
-	normalizedPolicy, err := normalizeJSONString(*output.Policy)
+	normalizedPolicy, err := normalizeJSONPolicy(*output.Policy)
 	if err != nil {
 		// If we can't normalize, use the raw policy
 		normalizedPolicy = *output.Policy
 	}
 
-	state.Policy = types.StringValue(normalizedPolicy)
+	state.Policy = NewPolicyDocumentValue(normalizedPolicy)
 	state.ID = types.StringValue(bucket)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -210,8 +209,8 @@ func (r *BucketPolicyResource) Update(ctx context.Context, req resource.UpdateRe
 	bucket := plan.Bucket.ValueString()
 	policy := plan.Policy.ValueString()
 
-	// Normalize the policy JSON
-	normalizedPolicy, err := normalizeJSONString(policy)
+	// Normalize the policy JSON for the API request
+	normalizedPolicy, err := normalizeJSONPolicy(policy)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Invalid Policy JSON",
@@ -233,7 +232,6 @@ func (r *BucketPolicyResource) Update(ctx context.Context, req resource.UpdateRe
 		return
 	}
 
-	plan.Policy = types.StringValue(normalizedPolicy)
 	plan.ID = types.StringValue(bucket)
 
 	tflog.Debug(ctx, "Updated bucket policy", map[string]any{
@@ -283,20 +281,4 @@ func (r *BucketPolicyResource) Delete(ctx context.Context, req resource.DeleteRe
 func (r *BucketPolicyResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	// Import by bucket name
 	resource.ImportStatePassthroughID(ctx, path.Root("bucket"), req, resp)
-}
-
-// normalizeJSONString parses and re-encodes JSON to normalize whitespace and key ordering.
-func normalizeJSONString(jsonStr string) (string, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(jsonStr), &parsed); err != nil {
-		return "", err
-	}
-
-	// Re-encode with consistent formatting (no extra whitespace)
-	normalized, err := json.Marshal(parsed)
-	if err != nil {
-		return "", err
-	}
-
-	return string(normalized), nil
 }

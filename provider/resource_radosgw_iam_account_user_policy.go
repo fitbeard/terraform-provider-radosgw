@@ -35,10 +35,10 @@ type AccountUserPolicyResource struct {
 }
 
 type AccountUserPolicyResourceModel struct {
-	User   types.String `tfsdk:"user"`
-	Name   types.String `tfsdk:"name"`
-	Policy types.String `tfsdk:"policy"`
-	ID     types.String `tfsdk:"id"`
+	User   types.String        `tfsdk:"user"`
+	Name   types.String        `tfsdk:"name"`
+	Policy PolicyDocumentValue `tfsdk:"policy"`
+	ID     types.String        `tfsdk:"id"`
 }
 
 type getUserPolicyResponseXML struct {
@@ -87,6 +87,7 @@ func (r *AccountUserPolicyResource) Schema(ctx context.Context, req resource.Sch
 				},
 			},
 			"policy": schema.StringAttribute{
+				CustomType: PolicyDocumentType{},
 				MarkdownDescription: "The policy document (in JSON format). Use `jsonencode()` or the " +
 					"`radosgw_iam_policy_document` data source to generate this.",
 				Required: true,
@@ -139,7 +140,6 @@ func (r *AccountUserPolicyResource) Create(ctx context.Context, req resource.Cre
 		return
 	}
 
-	plan.Policy = types.StringValue(normalizedPolicy)
 	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.User.ValueString(), plan.Name.ValueString()))
 
 	tflog.Trace(ctx, "Created user policy", map[string]any{"user": plan.User.ValueString(), "policy": plan.Name.ValueString()})
@@ -183,9 +183,9 @@ func (r *AccountUserPolicyResource) Read(ctx context.Context, req resource.ReadR
 		decodedPolicy = response.Result.PolicyDocument
 	}
 	if normalized, nerr := normalizeJSONPolicy(decodedPolicy); nerr == nil {
-		state.Policy = types.StringValue(normalized)
+		state.Policy = NewPolicyDocumentValue(normalized)
 	} else {
-		state.Policy = types.StringValue(decodedPolicy)
+		state.Policy = NewPolicyDocumentValue(decodedPolicy)
 	}
 	state.ID = types.StringValue(fmt.Sprintf("%s:%s", state.User.ValueString(), state.Name.ValueString()))
 
@@ -214,7 +214,6 @@ func (r *AccountUserPolicyResource) Update(ctx context.Context, req resource.Upd
 		return
 	}
 
-	plan.Policy = types.StringValue(normalizedPolicy)
 	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.User.ValueString(), plan.Name.ValueString()))
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)

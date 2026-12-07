@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -40,15 +39,15 @@ type RoleResource struct {
 
 // RoleResourceModel describes the resource data model.
 type RoleResourceModel struct {
-	Name               types.String `tfsdk:"name"`
-	Path               types.String `tfsdk:"path"`
-	Description        types.String `tfsdk:"description"`
-	AssumeRolePolicy   types.String `tfsdk:"assume_role_policy"`
-	MaxSessionDuration types.Int64  `tfsdk:"max_session_duration"`
-	Tags               types.Map    `tfsdk:"tags"`
-	ARN                types.String `tfsdk:"arn"`
-	CreateDate         types.String `tfsdk:"create_date"`
-	UniqueID           types.String `tfsdk:"unique_id"`
+	Name               types.String        `tfsdk:"name"`
+	Path               types.String        `tfsdk:"path"`
+	Description        types.String        `tfsdk:"description"`
+	AssumeRolePolicy   PolicyDocumentValue `tfsdk:"assume_role_policy"`
+	MaxSessionDuration types.Int64         `tfsdk:"max_session_duration"`
+	Tags               types.Map           `tfsdk:"tags"`
+	ARN                types.String        `tfsdk:"arn"`
+	CreateDate         types.String        `tfsdk:"create_date"`
+	UniqueID           types.String        `tfsdk:"unique_id"`
 }
 
 // XML response structures for RadosGW Role API
@@ -152,6 +151,7 @@ func (r *RoleResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 				},
 			},
 			"assume_role_policy": schema.StringAttribute{
+				CustomType: PolicyDocumentType{},
 				MarkdownDescription: "The trust relationship policy document (in JSON format) that grants an entity " +
 					"permission to assume the role. Use `jsonencode()` or the `radosgw_iam_policy_document` data source to generate this.",
 				Required: true,
@@ -278,8 +278,6 @@ func (r *RoleResource) Create(ctx context.Context, req resource.CreateRequest, r
 	if role.Description != "" {
 		plan.Description = types.StringValue(role.Description)
 	}
-	// Store the normalized policy to avoid perpetual diffs
-	plan.AssumeRolePolicy = types.StringValue(normalizedPolicy)
 
 	if len(tags) > 0 {
 		if err := r.tagRole(ctx, plan.Name.ValueString(), tags); err != nil {
@@ -371,9 +369,9 @@ func (r *RoleResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		}
 		normalizedPolicy, err := normalizeJSONPolicy(decodedPolicy)
 		if err == nil {
-			state.AssumeRolePolicy = types.StringValue(normalizedPolicy)
+			state.AssumeRolePolicy = NewPolicyDocumentValue(normalizedPolicy)
 		} else {
-			state.AssumeRolePolicy = types.StringValue(decodedPolicy)
+			state.AssumeRolePolicy = NewPolicyDocumentValue(decodedPolicy)
 		}
 	}
 
@@ -428,8 +426,6 @@ func (r *RoleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 			)
 			return
 		}
-
-		plan.AssumeRolePolicy = types.StringValue(normalizedPolicy)
 
 		tflog.Debug(ctx, "Updated assume role policy", map[string]any{
 			"name": plan.Name.ValueString(),
@@ -543,22 +539,6 @@ func (r *RoleResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 
 func (r *RoleResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("name"), req, resp)
-}
-
-// normalizeJSONPolicy parses and re-encodes JSON to normalize whitespace and key ordering.
-func normalizeJSONPolicy(policy string) (string, error) {
-	var parsed any
-	if err := json.Unmarshal([]byte(policy), &parsed); err != nil {
-		return "", err
-	}
-
-	// Re-encode with consistent formatting (no extra whitespace)
-	normalized, err := json.Marshal(parsed)
-	if err != nil {
-		return "", err
-	}
-
-	return string(normalized), nil
 }
 
 func listRoleTags(ctx context.Context, iamClient *IAMClient, roleName string) (map[string]string, error) {

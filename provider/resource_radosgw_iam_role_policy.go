@@ -36,10 +36,10 @@ type RolePolicyResource struct {
 
 // RolePolicyResourceModel describes the resource data model.
 type RolePolicyResourceModel struct {
-	Role   types.String `tfsdk:"role"`
-	Name   types.String `tfsdk:"name"`
-	Policy types.String `tfsdk:"policy"`
-	ID     types.String `tfsdk:"id"`
+	Role   types.String        `tfsdk:"role"`
+	Name   types.String        `tfsdk:"name"`
+	Policy PolicyDocumentValue `tfsdk:"policy"`
+	ID     types.String        `tfsdk:"id"`
 }
 
 // XML response structures for RadosGW Role Policy API
@@ -90,6 +90,7 @@ func (r *RolePolicyResource) Schema(ctx context.Context, req resource.SchemaRequ
 				},
 			},
 			"policy": schema.StringAttribute{
+				CustomType: PolicyDocumentType{},
 				MarkdownDescription: "The policy document (in JSON format). Use `jsonencode()` or the " +
 					"`radosgw_iam_policy_document` data source to generate this.",
 				Required: true,
@@ -158,7 +159,6 @@ func (r *RolePolicyResource) Create(ctx context.Context, req resource.CreateRequ
 
 	// Set computed fields
 	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.Role.ValueString(), plan.Name.ValueString()))
-	plan.Policy = types.StringValue(normalizedPolicy)
 
 	tflog.Trace(ctx, "Created role policy", map[string]interface{}{
 		"role":   plan.Role.ValueString(),
@@ -217,9 +217,9 @@ func (r *RolePolicyResource) Read(ctx context.Context, req resource.ReadRequest,
 	// Normalize the policy for comparison
 	normalizedPolicy, err := normalizeJSONPolicy(decodedPolicy)
 	if err == nil {
-		state.Policy = types.StringValue(normalizedPolicy)
+		state.Policy = NewPolicyDocumentValue(normalizedPolicy)
 	} else {
-		state.Policy = types.StringValue(decodedPolicy)
+		state.Policy = NewPolicyDocumentValue(decodedPolicy)
 	}
 
 	state.ID = types.StringValue(fmt.Sprintf("%s:%s", state.Role.ValueString(), state.Name.ValueString()))
@@ -261,7 +261,6 @@ func (r *RolePolicyResource) Update(ctx context.Context, req resource.UpdateRequ
 		return
 	}
 
-	plan.Policy = types.StringValue(normalizedPolicy)
 	plan.ID = types.StringValue(fmt.Sprintf("%s:%s", plan.Role.ValueString(), plan.Name.ValueString()))
 
 	tflog.Debug(ctx, "Updated role policy", map[string]interface{}{
