@@ -228,6 +228,63 @@ func TestAccRadosgwS3Bucket_quota(t *testing.T) {
 	})
 }
 
+// Buckets created by an account root are owned by the account ID, which RGW
+// can't load as a user when setting the quota.
+func TestAccRadosgwS3Bucket_quotaAccountOwned(t *testing.T) {
+	t.Parallel()
+
+	bucketName := randomName("tf-acc-bucket")
+	ar := newTestAccountRoot()
+	config := func(quota string) string {
+		return ar.rootProviderConfig() + fmt.Sprintf(`
+resource "radosgw_s3_bucket" "test" {
+  provider = radosgw.root
+  bucket   = %q
+
+  bucket_quota = {
+%s
+  }
+}
+`, bucketName, quota)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             resource.ComposeTestCheckFunc(testAccCheckRadosgwS3BucketDestroy, ar.destroy),
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					ar.create(t)
+					// setBucketQuota reads and writes through the admin API as the root.
+					if _, err := testAccAdminClient.AddUserCap(testCtx, ar.rootUID, "buckets=*"); err != nil {
+						t.Fatalf("failed to add caps: %s", err)
+					}
+				},
+				Config: config(`
+    enabled  = true
+    max_size = 1048576`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "owner", ar.accountID),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.enabled", "true"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_size", "1048576"),
+				),
+			},
+			{
+				Config: config(`
+    enabled     = false
+    max_size    = 2097152
+    max_objects = 100`),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.enabled", "false"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_size", "2097152"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_objects", "100"),
+				),
+			},
+		},
+	})
+}
+
 // Helper functions
 
 func testAccCheckRadosgwS3BucketExists(resourceName string) resource.TestCheckFunc {
