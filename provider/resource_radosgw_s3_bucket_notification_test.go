@@ -99,20 +99,21 @@ func TestAccRadosgwS3BucketNotification_update(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy:             testAccCheckRadosgwS3BucketDestroy,
 		Steps: []resource.TestStep{
-			// Step 1: Create with one topic
+			// Step 1: Create with one topic (declare both topics up front so later
+			// steps don't destroy and recreate the same topic name concurrently)
 			{
-				Config: testAccRadosgwS3BucketNotificationConfig_basic(bucketName, topicName1),
+				Config: testAccRadosgwS3BucketNotificationConfig_updateSingleTopic(bucketName, topicName1, topicName2, "test1"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("radosgw_s3_bucket_notification.test", "topic.#", "1"),
-					resource.TestCheckResourceAttrSet("radosgw_s3_bucket_notification.test", "topic.0.topic_arn"),
+					resource.TestCheckResourceAttrPair("radosgw_s3_bucket_notification.test", "topic.0.topic_arn", "radosgw_sns_topic.test1", "arn"),
 				),
 			},
 			// Step 2: Update to a different topic
 			{
-				Config: testAccRadosgwS3BucketNotificationConfig_basic(bucketName, topicName2),
+				Config: testAccRadosgwS3BucketNotificationConfig_updateSingleTopic(bucketName, topicName1, topicName2, "test2"),
 				Check: resource.ComposeTestCheckFunc(
 					resource.TestCheckResourceAttr("radosgw_s3_bucket_notification.test", "topic.#", "1"),
-					resource.TestCheckResourceAttrSet("radosgw_s3_bucket_notification.test", "topic.0.topic_arn"),
+					resource.TestCheckResourceAttrPair("radosgw_s3_bucket_notification.test", "topic.0.topic_arn", "radosgw_sns_topic.test2", "arn"),
 				),
 			},
 			// Step 3: Update to multiple topics
@@ -200,6 +201,35 @@ resource "radosgw_s3_bucket_notification" "test" {
   }
 }
 `, providerConfig(), bucketName, topicName)
+}
+
+func testAccRadosgwS3BucketNotificationConfig_updateSingleTopic(bucketName, topicName1, topicName2, activeTopic string) string {
+	return fmt.Sprintf(`
+%s
+
+resource "radosgw_s3_bucket" "test" {
+  bucket = %q
+}
+
+resource "radosgw_sns_topic" "test1" {
+  name          = %q
+  push_endpoint = "http://localhost:10900"
+}
+
+resource "radosgw_sns_topic" "test2" {
+  name          = %q
+  push_endpoint = "http://localhost:10901"
+}
+
+resource "radosgw_s3_bucket_notification" "test" {
+  bucket = radosgw_s3_bucket.test.bucket
+
+  topic {
+    topic_arn = radosgw_sns_topic.%s.arn
+    events    = ["s3:ObjectCreated:*"]
+  }
+}
+`, providerConfig(), bucketName, topicName1, topicName2, activeTopic)
 }
 
 func testAccRadosgwS3BucketNotificationConfig_multipleTopics(bucketName, topicName1, topicName2 string) string {
