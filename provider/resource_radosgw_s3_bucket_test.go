@@ -241,11 +241,12 @@ func testAccCheckRadosgwS3BucketExists(resourceName string) resource.TestCheckFu
 		if bucketName == "" {
 			return fmt.Errorf("bucket name not set")
 		}
+		adminBucketName := tenantScopedBucket(rs.Primary.Attributes["tenant"], bucketName)
 
 		// Check bucket exists using admin API
-		_, err := testAccAdminClient.GetBucketInfo(testCtx, admin.Bucket{Bucket: bucketName})
+		_, err := testAccAdminClient.GetBucketInfo(testCtx, admin.Bucket{Bucket: adminBucketName})
 		if err != nil {
-			return fmt.Errorf("error fetching bucket %s: %s", bucketName, err)
+			return fmt.Errorf("error fetching bucket %s: %s", adminBucketName, err)
 		}
 
 		return nil
@@ -259,9 +260,10 @@ func testAccCheckRadosgwS3BucketDestroy(s *terraform.State) error {
 		}
 
 		bucketName := rs.Primary.Attributes["bucket"]
-		_, err := testAccAdminClient.GetBucketInfo(testCtx, admin.Bucket{Bucket: bucketName})
+		adminBucketName := tenantScopedBucket(rs.Primary.Attributes["tenant"], bucketName)
+		_, err := testAccAdminClient.GetBucketInfo(testCtx, admin.Bucket{Bucket: adminBucketName})
 		if err == nil {
-			return fmt.Errorf("bucket %s still exists", bucketName)
+			return fmt.Errorf("bucket %s still exists", adminBucketName)
 		}
 	}
 

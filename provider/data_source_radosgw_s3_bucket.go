@@ -69,7 +69,8 @@ func (d *BucketDataSource) Schema(ctx context.Context, req datasource.SchemaRequ
 				Computed:            true,
 			},
 			"tenant": schema.StringAttribute{
-				MarkdownDescription: "The tenant the bucket belongs to.",
+				MarkdownDescription: "The tenant the bucket belongs to. Specify this when looking up a bucket inside an explicit tenant namespace.",
+				Optional:            true,
 				Computed:            true,
 			},
 			"versioning": schema.StringAttribute{
@@ -176,21 +177,23 @@ func (d *BucketDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 
 	bucketName := config.Bucket.ValueString()
 	tenant := config.Tenant.ValueString()
-	fullBucketName := bucketName
-	if tenant != "" {
-		fullBucketName = tenant + ":" + bucketName
-	}
+	fullBucketName := s3BucketName(tenant, bucketName)
+	adminBucketName := tenantScopedBucket(tenant, bucketName)
 
 	tflog.Debug(ctx, "Reading RadosGW bucket", map[string]any{
-		"bucket": bucketName,
+		"bucket": adminBucketName,
 	})
 
 	// Prefer the Admin API for full metadata (backward compatible for users with
 	// the buckets cap).
-	bucketInfo, err := d.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: bucketName})
+	bucketInfo, err := d.client.Admin.GetBucketInfo(ctx, admin.Bucket{Bucket: adminBucketName})
 	if err == nil {
 		d.populateModelFromBucketInfo(ctx, &config, &bucketInfo)
-		config.Tags = readBucketTagsOrNull(ctx, d.client.S3, fullBucketName)
+		tagBucketName := fullBucketName
+		if tenant == "" && bucketInfo.Tenant != "" {
+			tagBucketName = s3BucketName(bucketInfo.Tenant, bucketInfo.Bucket)
+		}
+		config.Tags = readBucketTagsOrNull(ctx, d.client.S3, tagBucketName)
 		resp.Diagnostics.Append(resp.State.Set(ctx, &config)...)
 		return
 	}

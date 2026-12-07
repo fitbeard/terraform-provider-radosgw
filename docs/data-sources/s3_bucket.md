@@ -63,6 +63,9 @@ The following arguments are supported:
 * `bucket` - (Required) The name of the bucket to look up.
 
 
+* `tenant` - (Optional) The tenant the bucket belongs to. Specify this when looking up a bucket inside an explicit tenant namespace.
+
+
 
 
 ## Attributes Reference
@@ -80,10 +83,10 @@ The following attributes are exported:
 * `owner` - The user ID of the bucket owner.
 * `placement_rule` - The placement rule for the bucket, determining which pools store the bucket's data.
 * `tags` - The map of tags assigned to the bucket. Empty when the bucket has no tags.
-* `tenant` - The tenant the bucket belongs to.
 * `versioning` - The versioning state of the bucket: `off`, `enabled`, or `suspended`.
 * `zonegroup` - The zonegroup ID where the bucket is located.
 * `bucket` - See Argument Reference above.
+* `tenant` - See Argument Reference above.
 
 <a id="nestedatt--bucket_quota"></a>
 ### Nested Schema for `bucket_quota`

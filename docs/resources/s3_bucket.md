@@ -197,6 +197,6 @@ configuration you manage with non-admin credentials** — a non-admin user canno
 them, so the apply will fail with `AccessDenied`. To manage those, import and apply with
 admin credentials instead.
 
-~> **Tenant buckets.** The import ID carries only the bucket name, so `tenant` defaults
-to `""` (the caller's own namespace). Buckets created under an explicit tenant are not
-addressable by bare name and cannot be imported this way today.
+~> **Tenant buckets.** Pass `tenant/bucket` (or `tenant:bucket`) as the import ID to
+import a bucket in an explicit tenant namespace (e.g. `terraform import radosgw_s3_bucket.example mytenant/my-bucket`).
+A bare bucket name sets `tenant` to `""` (the caller's own namespace).
