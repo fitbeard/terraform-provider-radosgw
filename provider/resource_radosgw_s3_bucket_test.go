@@ -312,6 +312,232 @@ resource "radosgw_s3_bucket" "test" {
 	})
 }
 
+// TestAccRadosgwS3Bucket_quotaTenantAccountOwned verifies bucket quota Create,
+// Update, and Import on a bucket belonging to a tenanted account.
+func TestAccRadosgwS3Bucket_quotaTenantAccountOwned(t *testing.T) {
+	t.Parallel()
+
+	tenant := strings.ReplaceAll(randomName("tfacct"), "-", "")
+	bucketName := randomName("tf-acc-bucket")
+	accountID := "RGW" + randomAccountID()
+	rootUID := strings.ReplaceAll(randomName("acctroot"), "-", "")
+	qualifiedRootUID := tenant + "$" + rootUID
+	accessKey := strings.ReplaceAll(randomName("rootak"), "-", "")
+	secretKey := strings.ReplaceAll(randomName("rootsk"), "-", "")
+
+	config := func(quota string) string {
+		return fmt.Sprintf(`
+provider "radosgw" {
+  access_key = %q
+  secret_key = %q
+}
+
+resource "radosgw_s3_bucket" "test" {
+  bucket = %q
+  tenant = %q
+
+  bucket_quota = {
+%s
+  }
+}
+`, accessKey, secretKey, bucketName, tenant, quota)
+	}
+
+	cleanup := func() {
+		purge := true
+		_ = testAccAdminClient.RemoveBucket(testCtx, admin.Bucket{
+			Bucket:      tenantScopedBucket(tenant, bucketName),
+			PurgeObject: &purge,
+		})
+		_ = testAccAdminClient.RemoveUser(testCtx, admin.User{ID: qualifiedRootUID})
+		_ = testAccAdminClient.DeleteAccount(testCtx, accountID)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy: func(s *terraform.State) error {
+			err := testAccCheckRadosgwS3BucketDestroy(s)
+			cleanup()
+			return err
+		},
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					t.Cleanup(cleanup)
+					if _, err := testAccAdminClient.CreateAccount(testCtx, admin.Account{
+						ID:     accountID,
+						Name:   randomName("account"),
+						Tenant: tenant,
+					}); err != nil {
+						t.Fatalf("failed to create tenanted account: %s", err)
+					}
+					accountRoot := true
+					if _, err := testAccAdminClient.CreateUser(testCtx, admin.User{
+						ID:          rootUID,
+						Tenant:      tenant,
+						DisplayName: rootUID,
+						AccountID:   accountID,
+						AccountRoot: &accountRoot,
+					}); err != nil {
+						t.Fatalf("failed to create tenanted account root user: %s", err)
+					}
+					gen := false
+					if _, err := testAccAdminClient.CreateKey(testCtx, admin.UserKeySpec{
+						UID:         qualifiedRootUID,
+						AccessKey:   accessKey,
+						SecretKey:   secretKey,
+						GenerateKey: &gen,
+					}); err != nil {
+						t.Fatalf("failed to create tenanted account root key: %s", err)
+					}
+					if _, err := testAccAdminClient.AddUserCap(testCtx, qualifiedRootUID, "buckets=*"); err != nil {
+						t.Fatalf("failed to add caps: %s", err)
+					}
+				},
+				Config: config(`
+    enabled  = true
+    max_size = 1048576`),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketExists("radosgw_s3_bucket.test"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "owner", accountID),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "tenant", tenant),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.enabled", "true"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_size", "1048576"),
+				),
+			},
+			{
+				Config: config(`
+    enabled     = false
+    max_size    = 2097152
+    max_objects = 100`),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketExists("radosgw_s3_bucket.test"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "tenant", tenant),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.enabled", "false"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_size", "2097152"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_objects", "100"),
+				),
+			},
+			{
+				ResourceName:                         "radosgw_s3_bucket.test",
+				ImportState:                          true,
+				ImportStateVerify:                    true,
+				ImportStateVerifyIgnore:              []string{"force_destroy"},
+				ImportStateId:                        tenant + "/" + bucketName,
+				ImportStateVerifyIdentifierAttribute: "bucket",
+			},
+		},
+	})
+}
+
+// TestAccRadosgwS3Bucket_quotaTenantUser verifies bucket quota Create, Update,
+// and Import on a bucket owned by a standalone (non-account) tenant user.
+func TestAccRadosgwS3Bucket_quotaTenantUser(t *testing.T) {
+	t.Parallel()
+
+	tenant := strings.ReplaceAll(randomName("tften"), "-", "")
+	bucketName := randomName("tf-acc-bucket")
+	uid := strings.ReplaceAll(randomName("tfuser"), "-", "")
+	qualifiedUID := tenant + "$" + uid
+	accessKey := strings.ReplaceAll(randomName("tenak"), "-", "")
+	secretKey := strings.ReplaceAll(randomName("tensk"), "-", "")
+
+	config := func(quota string) string {
+		return fmt.Sprintf(`
+provider "radosgw" {
+  access_key = %q
+  secret_key = %q
+}
+
+resource "radosgw_s3_bucket" "test" {
+  bucket = %q
+  tenant = %q
+
+  bucket_quota = {
+%s
+  }
+}
+`, accessKey, secretKey, bucketName, tenant, quota)
+	}
+
+	cleanup := func() {
+		purge := true
+		_ = testAccAdminClient.RemoveBucket(testCtx, admin.Bucket{
+			Bucket:      tenantScopedBucket(tenant, bucketName),
+			PurgeObject: &purge,
+		})
+		_ = testAccAdminClient.RemoveUser(testCtx, admin.User{ID: qualifiedUID})
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy: func(s *terraform.State) error {
+			err := testAccCheckRadosgwS3BucketDestroy(s)
+			cleanup()
+			return err
+		},
+		Steps: []resource.TestStep{
+			{
+				PreConfig: func() {
+					t.Cleanup(cleanup)
+					if _, err := testAccAdminClient.CreateUser(testCtx, admin.User{
+						ID:          uid,
+						Tenant:      tenant,
+						DisplayName: uid,
+					}); err != nil {
+						t.Fatalf("failed to create tenant user: %s", err)
+					}
+					gen := false
+					if _, err := testAccAdminClient.CreateKey(testCtx, admin.UserKeySpec{
+						UID:         qualifiedUID,
+						AccessKey:   accessKey,
+						SecretKey:   secretKey,
+						GenerateKey: &gen,
+					}); err != nil {
+						t.Fatalf("failed to create tenant user key: %s", err)
+					}
+					if _, err := testAccAdminClient.AddUserCap(testCtx, qualifiedUID, "buckets=*"); err != nil {
+						t.Fatalf("failed to add caps: %s", err)
+					}
+				},
+				Config: config(`
+    enabled  = true
+    max_size = 1048576`),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketExists("radosgw_s3_bucket.test"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "owner", qualifiedUID),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "tenant", tenant),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.enabled", "true"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_size", "1048576"),
+				),
+			},
+			{
+				Config: config(`
+    enabled     = false
+    max_size    = 2097152
+    max_objects = 50`),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckRadosgwS3BucketExists("radosgw_s3_bucket.test"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "tenant", tenant),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.enabled", "false"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_size", "2097152"),
+					resource.TestCheckResourceAttr("radosgw_s3_bucket.test", "bucket_quota.max_objects", "50"),
+				),
+			},
+			{
+				ResourceName:                         "radosgw_s3_bucket.test",
+				ImportState:                          true,
+				ImportStateVerify:                    true,
+				ImportStateVerifyIgnore:              []string{"force_destroy"},
+				ImportStateId:                        tenant + "/" + bucketName,
+				ImportStateVerifyIdentifierAttribute: "bucket",
+			},
+		},
+	})
+}
+
 // Helper functions
 
 func testAccCheckRadosgwS3BucketExists(resourceName string) resource.TestCheckFunc {
