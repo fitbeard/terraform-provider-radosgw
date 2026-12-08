@@ -1,9 +1,7 @@
 package provider
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -32,9 +30,7 @@ func TestSetAccountBucketQuota(t *testing.T) {
 
 	c := &RadosgwClient{Endpoint: srv.URL, AccessKey: "ak", SecretKey: "sk", HTTPClient: srv.Client()}
 	enabled, maxSize := true, int64(1024)
-	existingObjects := int64(50)
-	existing := admin.QuotaSpec{MaxObjects: &existingObjects}
-	err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b", Enabled: &enabled, MaxSize: &maxSize}, existing)
+	err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b", Enabled: &enabled, MaxSize: &maxSize})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,27 +38,13 @@ func TestSetAccountBucketQuota(t *testing.T) {
 	if got.Method != http.MethodPut || got.URL.Path != "/admin/bucket" {
 		t.Fatalf("got %s %s", got.Method, got.URL.Path)
 	}
-	if ct := got.Header.Get("Content-Type"); ct != "application/json" {
-		t.Fatalf("Content-Type = %q, want application/json", ct)
+	if len(gotBody) != 0 {
+		t.Fatalf("expected empty body, got %q", string(gotBody))
 	}
-	// RGW needs uid present and empty so it skips user lookup, and a JSON body
-	// so RGWBucket::init handles both bare and tenant/bucket names.
-	want := url.Values{"quota": {""}, "uid": {""}, "bucket": {"b"}}
+	// RGW needs uid present and empty so it skips user lookup.
+	want := url.Values{"quota": {""}, "uid": {""}, "bucket": {"b"}, "enabled": {"true"}, "max-size": {"1024"}}
 	if q := got.URL.Query().Encode(); q != want.Encode() {
 		t.Fatalf("query = %s, want %s", q, want.Encode())
-	}
-
-	var parsed struct {
-		Enabled    bool  `json:"enabled"`
-		CheckOnRaw bool  `json:"check_on_raw"`
-		MaxSize    int64 `json:"max_size"`
-		MaxObjects int64 `json:"max_objects"`
-	}
-	if err := json.Unmarshal(gotBody, &parsed); err != nil {
-		t.Fatalf("unmarshal body %q: %v", string(gotBody), err)
-	}
-	if !parsed.Enabled || parsed.MaxSize != 1024 || parsed.MaxObjects != 50 {
-		t.Fatalf("parsed body = %+v, want enabled=true max_size=1024 max_objects=50", parsed)
 	}
 
 	// RGW verifies admin ops against UNSIGNED-PAYLOAD (without x-amz-content-sha256).
@@ -73,8 +55,7 @@ func TestSetAccountBucketQuota(t *testing.T) {
 	if h := got.Header.Get("X-Amz-Content-Sha256"); h != "" {
 		t.Fatalf("expected no X-Amz-Content-Sha256 header, got %q", h)
 	}
-	expected, _ := http.NewRequest(http.MethodPut, srv.URL+got.URL.RequestURI(), bytes.NewReader(gotBody))
-	expected.Header.Set("Content-Type", "application/json")
+	expected, _ := http.NewRequest(http.MethodPut, srv.URL+got.URL.RequestURI(), nil)
 	creds := aws.Credentials{AccessKeyID: "ak", SecretAccessKey: "sk"}
 	if err := v4.NewSigner().SignHTTP(context.Background(), creds, expected, "UNSIGNED-PAYLOAD", "s3", "default", signedAt); err != nil {
 		t.Fatal(err)
@@ -94,7 +75,7 @@ func TestSetAccountBucketQuotaTrailingSlashEndpoint(t *testing.T) {
 	defer srv.Close()
 
 	c := &RadosgwClient{Endpoint: srv.URL + "/", AccessKey: "ak", SecretKey: "sk", HTTPClient: srv.Client()}
-	if err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b"}, admin.QuotaSpec{}); err != nil {
+	if err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b"}); err != nil {
 		t.Fatal(err)
 	}
 	if path != "/admin/bucket" {
@@ -114,7 +95,7 @@ func TestSetAccountBucketQuotaErrorStatus(t *testing.T) {
 		defer srv.Close()
 
 		c := &RadosgwClient{Endpoint: srv.URL, AccessKey: "ak", SecretKey: "sk", HTTPClient: srv.Client()}
-		err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b"}, admin.QuotaSpec{})
+		err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b"})
 		if err == nil || !strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "NoSuchBucket") {
 			t.Fatalf("err = %v, want 404 with NoSuchBucket", err)
 		}
@@ -129,7 +110,7 @@ func TestSetAccountBucketQuotaErrorStatus(t *testing.T) {
 		defer srv.Close()
 
 		c := &RadosgwClient{Endpoint: srv.URL, AccessKey: "ak", SecretKey: "sk", HTTPClient: srv.Client()}
-		err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b"}, admin.QuotaSpec{})
+		err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "b"})
 		if !errors.Is(err, admin.ErrInternalError) {
 			t.Fatalf("err = %v, want errors.Is(_, admin.ErrInternalError)", err)
 		}
@@ -149,16 +130,15 @@ func TestSetAccountBucketQuotaTenantBucket(t *testing.T) {
 
 	c := &RadosgwClient{Endpoint: srv.URL, AccessKey: "ak", SecretKey: "sk", HTTPClient: srv.Client()}
 	enabled, maxSize := true, int64(2048)
-	if err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "t/b", Enabled: &enabled, MaxSize: &maxSize}, admin.QuotaSpec{}); err != nil {
+	if err := setAccountBucketQuota(context.Background(), c, admin.QuotaSpec{Bucket: "t/b", Enabled: &enabled, MaxSize: &maxSize}); err != nil {
 		t.Fatal(err)
 	}
-	// JSON body causes RGW to skip query-param pre-load and let RGWBucket::init
-	// split "t/b" while skipping user lookup for empty uid.
-	if uid, bucket := query.Get("uid"), query.Get("bucket"); uid != "" || bucket != "t/b" {
-		t.Fatalf("uid = %q, bucket = %q, want \"\", \"t/b\"", uid, bucket)
+	want := url.Values{"quota": {""}, "uid": {""}, "bucket": {"t/b"}, "enabled": {"true"}, "max-size": {"2048"}}
+	if q := query.Encode(); q != want.Encode() {
+		t.Fatalf("query = %s, want %s", q, want.Encode())
 	}
-	if len(gotBody) == 0 {
-		t.Fatal("expected non-empty JSON body")
+	if len(gotBody) != 0 {
+		t.Fatalf("expected empty body, got %q", string(gotBody))
 	}
 }
 
