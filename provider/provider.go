@@ -764,6 +764,7 @@ func (p *RadosgwProvider) Configure(ctx context.Context, req provider.ConfigureR
 func (p *RadosgwProvider) Resources(ctx context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewIAMAccountResource,
+		NewIAMAccountQuotaResource,
 		NewIAMUserResource,
 		NewIAMQuotaResource,
 		NewIAMUserCapsResource,
@@ -801,6 +802,7 @@ func (p *RadosgwProvider) Resources(ctx context.Context) []func() resource.Resou
 func (p *RadosgwProvider) DataSources(ctx context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewIAMAccountDataSource,
+		NewIAMAccountQuotaDataSource,
 		NewIAMPolicyDocumentDataSource,
 		NewIAMOIDCProviderDataSource,
 		NewIAMUserDataSource,
