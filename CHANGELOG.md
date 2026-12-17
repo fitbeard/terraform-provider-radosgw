@@ -1,5 +1,38 @@
 # Changelog
 
+## [2.2.0](https://github.com/fitbeard/terraform-provider-radosgw/compare/v2.1.0...v2.2.0) (2026-12-17)
+
+
+### Features
+
+* add radosgw_iam_account_quota resource and data source ([#191](https://github.com/fitbeard/terraform-provider-radosgw/issues/191)) ([e7de363](https://github.com/fitbeard/terraform-provider-radosgw/commit/e7de36374ffe9c653e78fd664d93c1d77b7a5f98))
+
+
+### Bug Fixes
+
+* add JSON semantic equality to all policy resources ([#179](https://github.com/fitbeard/terraform-provider-radosgw/issues/179)) ([ab9ac90](https://github.com/fitbeard/terraform-provider-radosgw/commit/ab9ac9006ebd4d0949353d5ac4b9ab14a3997778))
+* harden HTTP transport, config validation, and secret redaction ([#173](https://github.com/fitbeard/terraform-provider-radosgw/issues/173)) ([81eabe1](https://github.com/fitbeard/terraform-provider-radosgw/commit/81eabe1b323d465171f1d06234d955b800ad1016))
+* harden resource edge cases, quota normalization, SNS lookup, and Delete idempotency ([#180](https://github.com/fitbeard/terraform-provider-radosgw/issues/180)) ([a1f0fb4](https://github.com/fitbeard/terraform-provider-radosgw/commit/a1f0fb499b65a8b79748c8e57ae2f0da483d3db1))
+* normalize endpoint URLs and guard against double slashes ([#172](https://github.com/fitbeard/terraform-provider-radosgw/issues/172)) ([6587419](https://github.com/fitbeard/terraform-provider-radosgw/commit/6587419f2192e4ec6b6f494d0a87ddc123c85cd2))
+* paginate IAM account list helpers and deduplicate GetGroup ([#176](https://github.com/fitbeard/terraform-provider-radosgw/issues/176)) ([049a9f5](https://github.com/fitbeard/terraform-provider-radosgw/commit/049a9f599e3c3e2f538115bb79b2cc603211f099))
+* scope S3 bucket Admin API calls by tenant and chunk force_destroy deletes ([#177](https://github.com/fitbeard/terraform-provider-radosgw/issues/177)) ([36e52ff](https://github.com/fitbeard/terraform-provider-radosgw/commit/36e52ffec65b8c83ede2b22a58b721c884536b25))
+* set bucket quota on account-owned buckets ([#169](https://github.com/fitbeard/terraform-provider-radosgw/issues/169)) ([80bb59a](https://github.com/fitbeard/terraform-provider-radosgw/commit/80bb59ac7c35e54b8945e5c757f548568c511327))
+* set bucket quota on tenanted account and tenant-user buckets ([#184](https://github.com/fitbeard/terraform-provider-radosgw/issues/184)) ([d89abf8](https://github.com/fitbeard/terraform-provider-radosgw/commit/d89abf80fa00eeaf9c98e124dafc197d3fb02446))
+* use jittered retries, drop SDKv2, and handle IAM DeleteConflict ([#175](https://github.com/fitbeard/terraform-provider-radosgw/issues/175)) ([e5b7e5a](https://github.com/fitbeard/terraform-provider-radosgw/commit/e5b7e5a90bc4dc812a8e8c0a57f05e3a1a0ded5d))
+
+
+### Miscellaneous
+
+* add golangci-lint v2 config and harden Makefile and CI workflows ([#178](https://github.com/fitbeard/terraform-provider-radosgw/issues/178)) ([fa72dc0](https://github.com/fitbeard/terraform-provider-radosgw/commit/fa72dc03a3ff409e4f37b71a2086f45ae68ba057))
+* **deps:** Bump crazy-max/ghaction-import-gpg from 7.0.0 to 7.1.0 ([#186](https://github.com/fitbeard/terraform-provider-radosgw/issues/186)) ([b45237a](https://github.com/fitbeard/terraform-provider-radosgw/commit/b45237a3ecd77c1aaf8ebf7b2f3a18d3a351089a))
+* **deps:** Bump github.com/aws/smithy-go from 1.28.11 to 1.28.13 ([#170](https://github.com/fitbeard/terraform-provider-radosgw/issues/170)) ([a379447](https://github.com/fitbeard/terraform-provider-radosgw/commit/a379447fc9babc5a037aaa64bb531910ee8b2af7))
+* **deps:** Bump github.com/aws/smithy-go from 1.28.13 to 1.30.0 ([#189](https://github.com/fitbeard/terraform-provider-radosgw/issues/189)) ([ec8ab7f](https://github.com/fitbeard/terraform-provider-radosgw/commit/ec8ab7f2a07c88b660b349a971e89aa3eb0c6252))
+* **deps:** Bump github.com/hashicorp/terraform-plugin-sdk/v2 ([#166](https://github.com/fitbeard/terraform-provider-radosgw/issues/166)) ([ab1b167](https://github.com/fitbeard/terraform-provider-radosgw/commit/ab1b1678609e1f3da2f4b7656b97e804393ce304))
+* **deps:** Bump googleapis/release-please-action from 5.0.0 to 5.0.2 ([#187](https://github.com/fitbeard/terraform-provider-radosgw/issues/187)) ([55a3102](https://github.com/fitbeard/terraform-provider-radosgw/commit/55a31020f50649d54c1a2f87721310ac9307499a))
+* **deps:** Bump the aws-sdk group across 1 directory with 4 updates ([#168](https://github.com/fitbeard/terraform-provider-radosgw/issues/168)) ([e8007e7](https://github.com/fitbeard/terraform-provider-radosgw/commit/e8007e75367c8658487fdfca69cb4dd1a647bbba))
+* **deps:** Bump the aws-sdk group across 1 directory with 4 updates ([#188](https://github.com/fitbeard/terraform-provider-radosgw/issues/188)) ([062ec7f](https://github.com/fitbeard/terraform-provider-radosgw/commit/062ec7fb6ea420807d2247a5fd8467cc6088d8e8))
+* move test_utils.go out of production builds ([#174](https://github.com/fitbeard/terraform-provider-radosgw/issues/174)) ([90b3077](https://github.com/fitbeard/terraform-provider-radosgw/commit/90b30779c0b7a89b7ab7088d2b2e96ff48ecc99d))
+
 ## [2.1.0](https://github.com/fitbeard/terraform-provider-radosgw/compare/v2.0.0...v2.1.0) (2026-11-17)
 
 
