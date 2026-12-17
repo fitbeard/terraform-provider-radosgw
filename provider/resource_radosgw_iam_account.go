@@ -114,10 +114,8 @@ func (r *AccountResource) Schema(ctx context.Context, req resource.SchemaRequest
 			"**20.2.2+** fixes this and works with `accounts=*` alone.\n\n" +
 			"~> **Note:** This resource requires the `accounts=*` capability on the " +
 			"RadosGW user configured in the provider.\n\n" +
-			"~> **Note:** Account and default-bucket quota management is not supported " +
-			"by this resource yet, because the underlying `go-ceph` library does not " +
-			"expose an account quota setter. Manage account quotas with `radosgw-admin " +
-			"quota` in the meantime; support will be added once available upstream.",
+			"~> **Note:** To manage account-level and account default-bucket quotas " +
+			"(Ceph Tentacle 20.2.2+), use the `radosgw_iam_account_quota` resource.",
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{

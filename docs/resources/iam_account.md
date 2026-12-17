@@ -10,7 +10,7 @@ description: |-
   ~> Note: Accounts require Ceph Squid (19.x) or later.
   ~> Note: A capability-name bug affects the account read/delete admin operations on all Squid (19.2.x) releases and on Tentacle before 20.2.2: they check a mistyped account capability that cannot be granted, so a normal accounts=* user receives AccessDenied (refresh, import, and destroy fail). On those versions the provider's RadosGW user must be a system user (radosgw-admin user modify --uid=<user> --system). Ceph 20.2.2+ fixes this and works with accounts=* alone.
   ~> Note: This resource requires the accounts=* capability on the RadosGW user configured in the provider.
-  ~> Note: Account and default-bucket quota management is not supported by this resource yet, because the underlying go-ceph library does not expose an account quota setter. Manage account quotas with radosgw-admin quota in the meantime; support will be added once available upstream.
+  ~> Note: To manage account-level and account default-bucket quotas (Ceph Tentacle 20.2.2+), use the radosgw_iam_account_quota resource.
 ---
 
 # radosgw_iam_account
@@ -31,7 +31,7 @@ The **account root** user has full access to all of the account's resources with
 
 ~> **Note:** This resource requires the `accounts=*` capability on the RadosGW user configured in the provider.
 
-~> **Note:** Account and default-bucket quota management is not supported by this resource yet, because the underlying `go-ceph` library does not expose an account quota setter. Manage account quotas with `radosgw-admin quota` in the meantime; support will be added once available upstream.
+~> **Note:** To manage account-level and account default-bucket quotas (Ceph Tentacle 20.2.2+), use the `radosgw_iam_account_quota` resource.
 
 ## Example Usage
 
