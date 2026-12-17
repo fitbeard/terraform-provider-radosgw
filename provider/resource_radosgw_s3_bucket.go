@@ -4,15 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
@@ -876,29 +870,24 @@ func (r *BucketResource) setBucketQuota(ctx context.Context, bucketName string, 
 		return fmt.Errorf("could not get bucket info: %w", err)
 	}
 
-	quotaSpec, isAccountOwned := buildIndividualBucketQuotaSpec(bucketName, bucketInfo, quota)
+	quotaSpec := buildIndividualBucketQuotaSpec(bucketName, bucketInfo, quota)
 
 	return retryOnConcurrentModification(ctx, fmt.Sprintf("SetIndividualBucketQuota %s", bucketName), func() error {
-		if isAccountOwned {
-			return setAccountBucketQuota(ctx, r.client, quotaSpec)
-		}
 		return r.client.Admin.SetIndividualBucketQuota(ctx, quotaSpec)
 	})
 }
 
 // buildIndividualBucketQuotaSpec constructs the Admin API QuotaSpec for
-// setting an individual bucket quota and reports whether the bucket is owned
-// by an RGW account (requiring the empty-uid workaround in
-// setAccountBucketQuota).
+// setting an individual bucket quota.
 //
 // RGW's RGWOp_Set_Bucket_Quota pre-loads rgw_bucket(uid.tenant, bucket), whose
 // entrypoint key is "(uid.tenant + "/") + bucket":
 //   - For standalone user owners, UID carries the tenant-qualified owner and
 //     Bucket must be the bare name (otherwise the tenant is duplicated).
-//   - For account owners (sent with an empty UID), Bucket carries
-//     "tenant/bucket" for tenanted buckets or the bare name for the default
-//     namespace.
-func buildIndividualBucketQuotaSpec(adminBucketName string, bucketInfo admin.Bucket, quota BucketQuotaModel) (admin.QuotaSpec, bool) {
+//   - For account owners, RGW loads a non-empty uid as a user and fails with
+//     NoSuchKey, so UID is left empty and Bucket carries "tenant/bucket" for
+//     tenanted buckets or the bare name for the default namespace.
+func buildIndividualBucketQuotaSpec(adminBucketName string, bucketInfo admin.Bucket, quota BucketQuotaModel) admin.QuotaSpec {
 	tenant, bareBucket, hasTenantPrefix := strings.Cut(adminBucketName, "/")
 	if !hasTenantPrefix {
 		tenant = bucketInfo.Tenant
@@ -910,12 +899,12 @@ func buildIndividualBucketQuotaSpec(adminBucketName string, bucketInfo admin.Buc
 		bareBucket = bucketInfo.Bucket
 	}
 
-	isAccountOwned := accountIDRegexp.MatchString(bucketInfo.Owner)
 	spec := admin.QuotaSpec{
 		UID:    bucketInfo.Owner,
 		Bucket: bareBucket,
 	}
-	if isAccountOwned {
+	if accountIDRegexp.MatchString(bucketInfo.Owner) {
+		spec.UID = ""
 		spec.Bucket = tenantScopedBucket(tenant, bareBucket)
 	} else if tenant != "" {
 		spec.UID = buildFullUserID(bucketInfo.Owner, tenant)
@@ -934,59 +923,7 @@ func buildIndividualBucketQuotaSpec(adminBucketName string, bucketInfo admin.Buc
 		spec.MaxObjects = &maxObjects
 	}
 
-	return spec, isAccountOwned
-}
-
-// setAccountBucketQuota sets the quota on an account-owned bucket (with or
-// without a tenant). RGW loads a non-empty uid as a user, so passing an account
-// ID fails with NoSuchKey. An empty uid skips that lookup and resolves
-// "tenant/bucket" (or a bare bucket name for the default namespace) via the
-// standard query-parameter path, but go-ceph currently rejects an empty UID, so
-// we send the request directly. Drop this once go-ceph allows an empty UID in
-// SetIndividualBucketQuota.
-func setAccountBucketQuota(ctx context.Context, c *RadosgwClient, quota admin.QuotaSpec) error {
-	params := url.Values{"uid": {""}, "bucket": {quota.Bucket}}
-	if quota.Enabled != nil {
-		params.Set("enabled", strconv.FormatBool(*quota.Enabled))
-	}
-	if quota.MaxSize != nil {
-		params.Set("max-size", strconv.FormatInt(*quota.MaxSize, 10))
-	}
-	if quota.MaxObjects != nil {
-		params.Set("max-objects", strconv.FormatInt(*quota.MaxObjects, 10))
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, joinEndpointPath(c.Endpoint, "/admin/bucket")+"?quota&"+params.Encode(), nil)
-	if err != nil {
-		return err
-	}
-	// Sign the request the way go-ceph's admin client does: without an
-	// x-amz-content-sha256 header, RGW verifies admin ops against UNSIGNED-PAYLOAD.
-	creds := aws.Credentials{AccessKeyID: c.AccessKey, SecretAccessKey: c.SecretKey}
-	if err := v4.NewSigner().SignHTTP(ctx, creds, req, "UNSIGNED-PAYLOAD", "s3", "default", time.Now()); err != nil {
-		return err
-	}
-
-	httpClient := c.HTTPClient
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := readResponseBody(resp.Body)
-		err := fmt.Errorf("status %d: %s", resp.StatusCode, truncateErrorBody(body))
-		if resp.StatusCode >= 500 && resp.StatusCode != http.StatusNotImplemented {
-			// retryOnConcurrentModification retries ErrInternalError, as it does for go-ceph.
-			return fmt.Errorf("%w: %w", admin.ErrInternalError, err)
-		}
-		return err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBodyBytes))
-	return nil
+	return spec
 }
 
 // BucketQuotaModel represents bucket quota settings.
